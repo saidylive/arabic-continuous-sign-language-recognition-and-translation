@@ -87,6 +87,13 @@ Notebook: `notebooks/03_train_bilstm_ctc.ipynb`.
 > macOS: CTC loss is unsupported on Apple MPS, so `device: auto` uses CPU/CUDA. To force
 > MPS set `device: mps` and `export PYTORCH_ENABLE_MPS_FALLBACK=1`.
 
+### Train on a GPU (Colab) — recommended
+
+Local CPU training is slow and throttles. The [`notebooks/`](notebooks/README.md) Colab
+suite trains on a free GPU from one shared data bundle: **BiLSTM+CTC**, **Conformer+CTC**
+(pose→gloss), and **mT5** (gloss→Arabic), each with live curves and checkpoints saved to
+Drive. See [notebooks/README.md](notebooks/README.md) for the full workflow.
+
 ## 6. Evaluate
 
 ```bash
@@ -143,7 +150,7 @@ isharah-realtime-translator/
 ├── requirements.txt
 ├── configs/baseline.yaml
 ├── docs/               # dataset_schema.md, reference reader notebook
-├── notebooks/          # 01 inspection, 02 pose, 03 train
+├── notebooks/          # local 01–03 + Colab GPU suite (see notebooks/README.md)
 ├── data/
 │   ├── raw/            # pose PKL + labels.csv (gitignored)
 │   ├── processed/      # standardized.pkl, pose/ (normalized .npy), gloss_vocab.json
