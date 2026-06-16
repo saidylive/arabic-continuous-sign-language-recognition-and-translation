@@ -1,19 +1,18 @@
 # isharah-realtime-translator
 
 MVP pipeline for **Arabic Continuous Sign Language Recognition & Translation** on the
-[`snalyami/Isharah`](https://huggingface.co/datasets/snalyami/Isharah) **Pose** dataset
-(first target subset: **Isharah-1000**).
+**Isharah-2000 pose** dataset (local pose PKL).
 
-Pipeline: **Pose sequence → BiLSTM + CTC → Gloss → Arabic (mT5-small) → real-time stream**, evaluated with **WER / CER / gloss accuracy**.
+Pipeline: **Pose sequence → Normalize → BiLSTM + CTC → Gloss → Arabic (mT5-small) → real-time stream**, evaluated with **WER / CER / gloss accuracy**.
 
-> This project was migrated from a raw-video pipeline to a pose-sequence pipeline — see
-> [`README_MIGRATION.md`](README_MIGRATION.md) and [`migration_report.md`](migration_report.md).
-> The model consumes **pre-extracted pose sequences** `[T, F]`; there is no video decode
-> or MediaPipe step.
+> Data source: a local pickle `pose_data_isharah2000_hands_lips_body.pkl`
+> (`dict[sample_id -> {"keypoints": (T, J, 2)}]`, 30k samples, J=86 → F=172). Schema in
+> [`docs/dataset_schema.md`](docs/dataset_schema.md); ingestion details in
+> [`README_DATA_MIGRATION.md`](README_DATA_MIGRATION.md). Earlier pipeline history:
+> [`README_MIGRATION.md`](README_MIGRATION.md).
 
-> ⚠️ The exact Isharah Pose schema (field names, pose dimension `F`, split layout) is
-> **not hard-coded**. `download_pose_dataset.py` inspects the schema and auto-resolves
-> fields; search the code for `TODO` for the few spots to adjust after inspecting the real dataset.
+> ⚠️ The PKL has **poses only** — gloss/Arabic/split come from a separate `--labels` CSV
+> keyed by `sample_id`. The model consumes pose sequences `[T, F]`; no video / MediaPipe.
 
 ## 1. Setup
 
@@ -23,20 +22,23 @@ pip install -r requirements.txt
 export PYTHONPATH=.                                  # `src.*` imports + relative paths
 ```
 
-Run everything **from the project root**.
+Run everything **from the project root**. Place the PKL at
+`data/raw/pose_data_isharah2000_hands_lips_body.pkl`.
 
-## 2. Download & inspect the pose dataset
+## 2. Load & inspect the pose PKL
 
 ```bash
-bash scripts/download_pose.sh                 # or:
-python src/data/download_pose_dataset.py --subset Isharah-1000 --limit 20
+bash scripts/load_pose.sh                      # or:
+python src/data/load_pose_pkl.py \
+  --input data/raw/pose_data_isharah2000_hands_lips_body.pkl \
+  --labels data/raw/labels.csv --limit 20      # --labels optional
 ```
 
-Prints configs/splits, **columns**, a sample record, and the **pose dimensions**; saves
-pose arrays to `data/processed/poses/<sample_id>.npy` and `data/manifests/pose_metadata.csv`.
-No raw video is downloaded. Interactive: `notebooks/01_dataset_inspection.ipynb`.
+Prints top-level type, sample count, detected case, a standardized record, and **pose
+dimensions** (F); writes `data/processed/standardized.pkl` + `data/manifests/pose_metadata.csv`.
+Interactive: `notebooks/01_dataset_inspection.ipynb`.
 
-## 3. Build manifests + vocabulary
+## 3. Build normalized manifests + vocabulary
 
 ```bash
 bash scripts/build_manifest.sh                # or:
@@ -44,24 +46,24 @@ python src/data/build_manifest.py --limit 20
 python src/utils/vocab.py --train data/manifests/train.csv --out data/processed/gloss_vocab.json
 ```
 
-Produces `data/manifests/{train,dev,test}.csv` with schema:
+Normalizes each pose to `data/processed/pose/sample_NNNNNN.npy` and writes
+`data/manifests/{train,dev,test}.csv` with schema:
 
 ```
-sample_id, split, pose_path, gloss_text, arabic_text, sequence_length
+sample_id, pose_file, gloss_text, arabic_text, sequence_length
 ```
 
-and `data/processed/gloss_vocab.json` (**id 0 = `<blank>`** for CTC, id 1 = `<unk>`).
+plus `data/processed/gloss_vocab.json` (**id 0 = `<blank>`** for CTC, id 1 = `<unk>`).
 
-## 4. (Optional) cache normalized poses
+## 4. Validate the data
 
 ```bash
-bash scripts/normalize_pose.sh train          # or:
-python src/features/normalize_pose.py --split train --limit 20
+python src/data/validate_pose.py              # -> outputs/data_report.json
 ```
 
-`normalize_pose.py` provides `fill_missing / normalize / smooth / subsample` over `[T, F]`.
-Training applies the same normalization on-the-fly, so this step is for caching/inspection.
-See `notebooks/02_pose_extraction.ipynb`.
+Checks sequence lengths, feature-dim consistency, missing frames, NaN/Inf, label coverage.
+`normalize_pose.py` (`fill_missing / normalize / smooth / subsample`) is reused at build time;
+run its CLI (`scripts/normalize_pose.sh`) only for ad-hoc re-normalization.
 
 ## 5. Train the baseline
 
@@ -90,14 +92,14 @@ Prints **WER / CER / gloss accuracy**, writes `outputs/predictions_test.csv` and
 ## 7. Single-sample inference
 
 ```bash
-python src/app/inference.py --pose data/processed/poses/<id>.npy --checkpoint checkpoints/best.pt --translate
+python src/app/inference.py --pose data/processed/pose/sample_000000.npy --checkpoint checkpoints/best.pt --translate
 ```
 
 ## 8. Real-time mode
 
 ```bash
 python src/inference/realtime_pose_stream.py --checkpoint checkpoints/best.pt \
-    --replay data/processed/poses/<id>.npy
+    --replay data/processed/pose/sample_000000.npy
 ```
 
 `camera → live pose stream → 64-frame window → CSLR → gloss → Arabic`, showing partial
@@ -120,8 +122,9 @@ python src/translation/train_translation.py --config configs/baseline.yaml
 ```bash
 pip install -r requirements.txt
 export PYTHONPATH=.
-python src/data/download_pose_dataset.py --subset Isharah-1000 --limit 20
+python src/data/load_pose_pkl.py --input data/raw/pose_data_isharah2000_hands_lips_body.pkl --labels data/raw/labels.csv --limit 20
 python src/data/build_manifest.py
+python src/data/validate_pose.py
 python src/training/train_ctc.py --config configs/baseline.yaml
 ```
 
@@ -129,27 +132,25 @@ python src/training/train_ctc.py --config configs/baseline.yaml
 
 ```
 isharah-realtime-translator/
-├── README.md / README_MIGRATION.md / migration_report.md
+├── README.md / README_DATA_MIGRATION.md / README_MIGRATION.md / migration_report.md
 ├── requirements.txt
 ├── configs/baseline.yaml
-├── notebooks/
-│   ├── 01_dataset_inspection.ipynb
-│   ├── 02_pose_extraction.ipynb
-│   └── 03_train_bilstm_ctc.ipynb
+├── docs/               # dataset_schema.md, reference reader notebook
+├── notebooks/          # 01 inspection, 02 pose, 03 train
 ├── data/
-│   ├── raw/            # (gitignored)
-│   ├── processed/      # poses/, normalized/, gloss_vocab.json
+│   ├── raw/            # pose PKL + labels.csv (gitignored)
+│   ├── processed/      # standardized.pkl, pose/ (normalized .npy), gloss_vocab.json
 │   └── manifests/      # pose_metadata + train/dev/test CSVs
 ├── src/
-│   ├── data/           # download_pose_dataset, build_manifest, dataset
+│   ├── data/           # load_pose_pkl, build_manifest, dataset, validate_pose, download_pose_dataset (deprecated)
 │   ├── features/       # normalize_pose
 │   ├── models/         # bilstm_ctc, conformer_ctc
 │   ├── training/       # train_ctc, evaluate, decode, augment_pose
-│   ├── translation/    # gloss_to_arabic (mT5-small)
+│   ├── translation/    # gloss_to_arabic, train_translation (mT5-small)
 │   ├── inference/      # realtime_pose_stream
 │   ├── utils/          # vocab, metrics, seed
 │   └── app/            # inference
-└── scripts/            # download_pose, build_manifest, normalize_pose, train_baseline
+└── scripts/            # load_pose, build_manifest, normalize_pose, train_baseline
 ```
 
 ## Pose tensor shapes

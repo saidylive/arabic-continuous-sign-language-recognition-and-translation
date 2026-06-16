@@ -79,15 +79,15 @@ class PoseStreamer:
 def _infer_window(model, frames: List[np.ndarray], cfg, vocab, device):
     """Run CTC on the current window; return (gloss_ids, mean_confidence)."""
     pose = np.stack(frames).astype(np.float32)
+    # Live pose frames are raw -> always normalize (see app/inference.py for rationale).
     feats = cfg.get("features", {})
-    if feats.get("normalize", True):
-        pose = normalize_process(
-            pose,
-            num_dims=feats.get("num_dims", 3),
-            left_idx=feats.get("shoulder_left_idx", 1),
-            right_idx=feats.get("shoulder_right_idx", 2),
-            smooth_window=feats.get("smooth_window", 3),
-        )
+    pose = normalize_process(
+        pose,
+        num_dims=feats.get("num_dims", 2),
+        left_idx=feats.get("shoulder_left_idx", 72),
+        right_idx=feats.get("shoulder_right_idx", 73),
+        smooth_window=feats.get("smooth_window", 3),
+    )
     x = torch.from_numpy(pose)[None].to(device)
     in_lens = torch.tensor([pose.shape[0]], dtype=torch.long)
     log_probs = model(x, in_lens.to(device))            # [T, 1, C]

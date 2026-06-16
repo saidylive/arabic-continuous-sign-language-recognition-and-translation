@@ -37,15 +37,16 @@ def load_model(checkpoint: str, device: torch.device):
 
 def predict_gloss_from_pose(pose: np.ndarray, model, vocab, cfg, device: torch.device) -> str:
     """Run CSLR on a single [T, F] pose array."""
+    # Live/file input is raw, so always normalize here (the train-time `features.normalize`
+    # flag only controls dataset re-normalization of pre-normalized training poses).
     feats = cfg.get("features", {})
-    if feats.get("normalize", True):
-        pose = normalize_process(
-            pose,
-            num_dims=feats.get("num_dims", 3),
-            left_idx=feats.get("shoulder_left_idx", 1),
-            right_idx=feats.get("shoulder_right_idx", 2),
-            smooth_window=feats.get("smooth_window", 3),
-        )
+    pose = normalize_process(
+        pose,
+        num_dims=feats.get("num_dims", 2),
+        left_idx=feats.get("shoulder_left_idx", 72),
+        right_idx=feats.get("shoulder_right_idx", 73),
+        smooth_window=feats.get("smooth_window", 3),
+    )
     x = torch.from_numpy(pose.astype(np.float32))[None].to(device)  # [1, T, F]
     in_lens = torch.tensor([pose.shape[0]], dtype=torch.long)
     with torch.no_grad():

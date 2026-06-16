@@ -129,9 +129,9 @@ def main() -> None:
     parser.add_argument("--manifest-dir", default="data/manifests")
     parser.add_argument("--out-dir", default="data/processed/normalized")
     parser.add_argument("--limit", type=int, default=None)
-    parser.add_argument("--num-dims", type=int, default=3)
-    parser.add_argument("--left-idx", type=int, default=1)
-    parser.add_argument("--right-idx", type=int, default=2)
+    parser.add_argument("--num-dims", type=int, default=2)   # Isharah-2000 PKL is (x, y)
+    parser.add_argument("--left-idx", type=int, default=72)  # global joint 61+11 (left shoulder)
+    parser.add_argument("--right-idx", type=int, default=73) # global joint 61+12 (right shoulder)
     parser.add_argument("--smooth-window", type=int, default=3)
     parser.add_argument("--subsample", type=int, default=1)
     parser.add_argument("--max-len", type=int, default=None)
@@ -152,7 +152,7 @@ def main() -> None:
     ok = 0
     for row in df.itertuples(index=False):
         sample_id = getattr(row, "sample_id")
-        pose_path = getattr(row, "pose_path")
+        pose_path = getattr(row, "pose_file")
         out_npy = out_dir / f"{sample_id}.npy"
         if out_npy.exists() and not args.overwrite:
             ok += 1

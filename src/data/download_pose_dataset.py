@@ -1,4 +1,12 @@
-"""Load the Isharah **Pose** dataset from Hugging Face and write a pose manifest.
+"""DEPRECATED — Hugging Face Isharah Pose loader.
+
+The data source changed: pose sequences now ship as a local PKL
+(`pose_data_isharah2000_hands_lips_body.pkl`), not a Hugging Face dataset. Use
+`src/data/load_pose_pkl.py` instead. This module is kept for reference only and will
+refuse to run as a script.
+
+----------------------------------------------------------------------------------
+Load the Isharah **Pose** dataset from Hugging Face and write a pose manifest.
 
 This is the pose-pipeline replacement for the old `download_isharah.py` (video).
 It makes NO schema assumptions: it loads the dataset, prints configs / splits /
@@ -28,11 +36,12 @@ from typing import Dict, List, Optional
 import numpy as np
 import pandas as pd
 
+# DEPRECATED module: `datasets` is no longer a project dependency. Import lazily so the
+# deprecation redirect in main() works even when Hugging Face libs are absent.
 try:
     from datasets import get_dataset_config_names, load_dataset
 except ImportError:  # pragma: no cover
-    print("ERROR: `datasets` not installed. Run `pip install -r requirements.txt`.", file=sys.stderr)
-    raise
+    get_dataset_config_names = load_dataset = None
 
 # TODO: confirm the correct Pose dataset repo id after inspection. Isharah ships pose
 # keypoints; the repo may be the same id with a pose config, or a dedicated pose repo.
@@ -246,6 +255,14 @@ def inspect_and_collect(
 
 
 def main() -> None:
+    print(
+        "DEPRECATED: the Isharah pose data now ships as a local PKL. "
+        "Use `python src/data/load_pose_pkl.py --input <pose.pkl>` instead."
+    )
+    raise SystemExit(2)
+
+
+def _legacy_main() -> None:
     parser = argparse.ArgumentParser(description="Download & inspect the Isharah Pose dataset.")
     parser.add_argument("--subset", default="Isharah-1000", help="HF config / subset name to prefer.")
     parser.add_argument("--split", default=None, help="Optional single split to load.")

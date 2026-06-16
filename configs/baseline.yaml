@@ -3,41 +3,40 @@
 
 seed: 42
 
-dataset: IsharahPose          # pose-sequence dataset (not raw video)
+dataset: IsharahPosePKL       # local pose PKL (Isharah-2000), not Hugging Face
 input_type: pose              # model consumes [B, T, F] pose features
 model: bilstm_ctc
 
 source:
-  hf_repo: snalyami/Isharah   # TODO: confirm the pose repo/config id after inspection
-  subset: Isharah-1000        # first target subset
-  # Pose column / field names are auto-detected by download_pose_dataset.py and printed
-  # for verification; override here only if auto-detection picks the wrong field.
-  fields:
-    sample_id: null
-    pose: null
-    gloss_text: null
-    arabic_text: null
+  # Local pose pickle: dict[sample_id -> {"keypoints": (T, J, 2)}]. See docs/dataset_schema.md.
+  pkl_path: data/raw/pose_data_isharah2000_hands_lips_body.pkl
+  # The PKL has poses ONLY (no gloss / Arabic / split). Provide labels separately:
+  # CSV keyed by sample_id with columns: sample_id, gloss_text, arabic_text, split.
+  labels_csv: null            # TODO: point at the Isharah CSLR annotation CSV
 
 paths:
+  standardized_pkl: data/processed/standardized.pkl
   pose_metadata: data/manifests/pose_metadata.csv
   train_manifest: data/manifests/train.csv
   dev_manifest: data/manifests/dev.csv
   test_manifest: data/manifests/test.csv
   vocab: data/processed/gloss_vocab.json
-  poses_dir: data/processed/poses
+  pose_dir: data/processed/pose          # normalized per-sample .npy (training source)
   normalized_dir: data/processed/normalized
   checkpoints_dir: checkpoints
   outputs_dir: outputs
 
 features:
-  # Pose normalization (applied in the dataset transform). F is auto-inferred per file.
-  normalize: true
-  num_dims: 3                 # x, y, z per landmark   # TODO: confirm from real schema
-  shoulder_left_idx: 1        # landmark index of left shoulder within the per-frame vector
-  shoulder_right_idx: 2       # landmark index of right shoulder
+  # Poses are normalized once at build time (build_manifest.py -> data/processed/pose),
+  # so the training dataset does NOT re-normalize. Inference/realtime DO normalize raw input.
+  normalize: false            # dataset re-normalization (off: poses pre-normalized at build)
+  num_dims: 2                 # Isharah-2000 PKL keypoints are (x, y)
+  shoulder_left_idx: 72       # global joint 61 + body-local 11 (left shoulder)
+  shoulder_right_idx: 73      # global joint 61 + body-local 12 (right shoulder)
   smooth_window: 3            # temporal moving-average window (frames)
   subsample: 1                # keep every Nth frame (1 = no subsampling)
   max_len: null               # cap sequence length (null = unlimited)
+  # TODO: shoulder indices assume J=86 (body=25). validate_pose.py flags F inconsistency.
 
 model:
   name: bilstm_ctc

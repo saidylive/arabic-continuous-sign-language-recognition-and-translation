@@ -36,7 +36,7 @@ class IsharahPoseDataset(Dataset):
         vocab: Vocab,
         gloss_col: str = "gloss_text",
         id_col: str = "sample_id",
-        pose_col: str = "pose_path",
+        pose_col: str = "pose_file",
         transform=None,
     ):
         self.vocab = vocab
