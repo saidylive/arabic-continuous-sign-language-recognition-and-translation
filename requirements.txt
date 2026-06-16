@@ -10,12 +10,16 @@ datasets>=2.16
 huggingface_hub>=0.20
 python-dotenv>=1.0
 
-# Video / pose
-opencv-python>=4.8
-mediapipe>=0.10.9
+# Gloss -> Arabic translation (mT5-small)
+transformers>=4.40
+sentencepiece>=0.2
 
 # Metrics
 jiwer>=3.0
+
+# NOTE: the pose pipeline ingests pre-extracted pose sequences from the Isharah Pose
+# dataset, so OpenCV / MediaPipe are no longer required. Re-add them only if you wire a
+# live on-device pose estimator into src/inference/realtime_pose_stream.py.
 
 # Notebook
 jupyter>=1.0

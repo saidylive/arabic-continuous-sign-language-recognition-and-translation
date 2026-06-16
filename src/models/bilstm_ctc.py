@@ -1,4 +1,10 @@
-"""BiLSTM encoder with a CTC head for keypoint -> gloss recognition."""
+"""BiLSTM encoder with a CTC head for pose-sequence -> gloss recognition.
+
+Pose pipeline contract:
+    Linear(F -> proj_dim) -> 2x BiLSTM -> Dropout -> Linear(-> vocab_size) -> CTC
+    Input  : [B, T, F]   (F = pose features per frame)
+    Output : [T, B, C]   (log-probabilities for nn.CTCLoss)
+"""
 from __future__ import annotations
 
 import torch

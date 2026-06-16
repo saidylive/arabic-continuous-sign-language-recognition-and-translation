@@ -1,11 +1,10 @@
-"""Single-video inference: video -> pose -> BiLSTM+CTC -> predicted gloss.
+"""Single-sample inference: pose sequence -> BiLSTM+CTC -> gloss -> Arabic.
 
-This ties together pose extraction, the trained model, and greedy decoding for a
-single clip. It is the seed of a real-time translator; the Gloss -> Arabic stage
-is a documented TODO below.
+Consumes a pose `.npy` of shape [T, F] directly (no video / MediaPipe). For live
+camera streaming see src/inference/realtime_pose_stream.py.
 
 Usage:
-    python src/app/inference.py --video path/to/clip.mp4 --checkpoint checkpoints/best.pt
+    python src/app/inference.py --pose data/processed/poses/<id>.npy --checkpoint checkpoints/best.pt
 """
 from __future__ import annotations
 
@@ -15,7 +14,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from src.features.extract_pose import DEFAULT_POSE_INDICES, extract_video
+from src.features.normalize_pose import process as normalize_process
 from src.models.bilstm_ctc import BiLSTMCTC
 from src.training.decode import greedy_decode_strings
 from src.utils.vocab import Vocab
@@ -36,48 +35,49 @@ def load_model(checkpoint: str, device: torch.device):
     return model, vocab, cfg
 
 
-def predict_gloss(video: str, checkpoint: str, device: torch.device) -> str:
-    import mediapipe as mp
-
-    model, vocab, cfg = load_model(checkpoint, device)
-    pose_indices = cfg["features"].get("pose_upper_body_indices", DEFAULT_POSE_INDICES)
-
-    with mp.solutions.holistic.Holistic(static_image_mode=False, model_complexity=1) as holistic:
-        arr = extract_video(video, holistic, pose_indices)
-    if arr is None:
-        raise RuntimeError(f"Could not extract keypoints from {video}")
-
-    x = torch.from_numpy(arr.astype(np.float32))[None].to(device)  # [1, T, F]
-    in_lens = torch.tensor([arr.shape[0]], dtype=torch.long)
+def predict_gloss_from_pose(pose: np.ndarray, model, vocab, cfg, device: torch.device) -> str:
+    """Run CSLR on a single [T, F] pose array."""
+    feats = cfg.get("features", {})
+    if feats.get("normalize", True):
+        pose = normalize_process(
+            pose,
+            num_dims=feats.get("num_dims", 3),
+            left_idx=feats.get("shoulder_left_idx", 1),
+            right_idx=feats.get("shoulder_right_idx", 2),
+            smooth_window=feats.get("smooth_window", 3),
+        )
+    x = torch.from_numpy(pose.astype(np.float32))[None].to(device)  # [1, T, F]
+    in_lens = torch.tensor([pose.shape[0]], dtype=torch.long)
     with torch.no_grad():
         log_probs = model(x, in_lens.to(device))
     return greedy_decode_strings(log_probs, in_lens, vocab)[0]
 
 
 def gloss_to_arabic(gloss: str) -> str:
-    """Placeholder for the Gloss -> Arabic translation stage.
+    """Gloss -> Arabic via the preserved translation stage (mT5-small)."""
+    from src.translation.gloss_to_arabic import gloss_to_arabic as _translate
 
-    TODO: implement a seq2seq (e.g. mBART / MarianMT / a small Transformer) trained
-    on (gloss_text, arabic_text) pairs from the manifest. For now returns the gloss.
-    """
-    return gloss
+    return _translate(gloss)
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Run inference on a single video.")
-    parser.add_argument("--video", required=True)
+    parser = argparse.ArgumentParser(description="Pose -> gloss (-> Arabic) inference.")
+    parser.add_argument("--pose", required=True, help="Path to a pose .npy of shape [T, F].")
     parser.add_argument("--checkpoint", default="checkpoints/best.pt")
-    parser.add_argument("--translate", action="store_true", help="Also run gloss->Arabic (placeholder).")
+    parser.add_argument("--translate", action="store_true", help="Also run gloss->Arabic.")
     args = parser.parse_args()
 
-    if not Path(args.video).exists():
-        raise FileNotFoundError(args.video)
+    if not Path(args.pose).exists():
+        raise FileNotFoundError(args.pose)
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    gloss = predict_gloss(args.video, args.checkpoint, device)
+    model, vocab, cfg = load_model(args.checkpoint, device)
+    pose = np.load(args.pose).astype(np.float32)
+
+    gloss = predict_gloss_from_pose(pose, model, vocab, cfg, device)
     print(f"Predicted gloss: {gloss}")
     if args.translate:
-        print(f"Arabic (placeholder): {gloss_to_arabic(gloss)}")
+        print(f"Arabic: {gloss_to_arabic(gloss)}")
 
 
 if __name__ == "__main__":

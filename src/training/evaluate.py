@@ -1,4 +1,6 @@
-"""Evaluate a trained checkpoint on dev/test and save predictions.
+"""Evaluate a trained checkpoint on dev/test pose sequences.
+
+Reports WER, CER and gloss accuracy, saves predictions and an evaluation.json.
 
 Usage:
     python src/training/evaluate.py --config configs/baseline.yaml --split test
@@ -6,6 +8,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import json
 from pathlib import Path
 from typing import List
 
@@ -14,10 +17,11 @@ import torch
 import yaml
 from torch.utils.data import DataLoader
 
-from src.data.dataset import IsharahKeypointDataset, collate_fn
+from src.data.dataset import IsharahPoseDataset, collate_fn
+from src.features.normalize_pose import process as normalize_process
 from src.models.bilstm_ctc import BiLSTMCTC
 from src.training.decode import greedy_decode_strings
-from src.utils.metrics import wer
+from src.utils.metrics import compute_all
 from src.utils.vocab import Vocab
 
 
@@ -26,8 +30,27 @@ def load_config(path: str) -> dict:
         return yaml.safe_load(f)
 
 
+def make_eval_transform(cfg: dict):
+    feats = cfg.get("features", {})
+    if not feats.get("normalize", True):
+        return None
+
+    def transform(seq):
+        return normalize_process(
+            seq,
+            num_dims=feats.get("num_dims", 3),
+            left_idx=feats.get("shoulder_left_idx", 1),
+            right_idx=feats.get("shoulder_right_idx", 2),
+            smooth_window=feats.get("smooth_window", 3),
+            subsample_factor=feats.get("subsample", 1),
+            max_len=feats.get("max_len", None),
+        )
+
+    return transform
+
+
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Evaluate BiLSTM+CTC checkpoint.")
+    parser = argparse.ArgumentParser(description="Evaluate BiLSTM+CTC pose checkpoint.")
     parser.add_argument("--config", default="configs/baseline.yaml")
     parser.add_argument("--split", default="test", choices=["dev", "test"])
     parser.add_argument("--checkpoint", default=None, help="Defaults to <checkpoints>/best.pt")
@@ -55,31 +78,41 @@ def main() -> None:
     model.eval()
 
     manifest = paths[f"{args.split}_manifest"]
-    ds = IsharahKeypointDataset(manifest, paths["keypoints_dir"], vocab)
+    ds = IsharahPoseDataset(manifest, vocab, transform=make_eval_transform(cfg))
     loader = DataLoader(ds, batch_size=cfg["training"]["batch_size"], shuffle=False, collate_fn=collate_fn)
 
     refs: List[str] = []
     hyps: List[str] = []
     with torch.no_grad():
-        for xs, targets, in_lens, tgt_lens in loader:
-            xs = xs.to(device)
-            log_probs = model(xs, in_lens.to(device))
+        for batch in loader:
+            pose = batch["pose"].to(device)
+            in_lens = batch["input_lengths"]
+            log_probs = model(pose, in_lens.to(device))
             decoded = greedy_decode_strings(log_probs, in_lens, vocab)
             offset = 0
-            for i, L in enumerate(tgt_lens.tolist()):
-                ids = targets[offset : offset + L].tolist()
+            for i, L in enumerate(batch["target_lengths"].tolist()):
+                ids = batch["labels"][offset : offset + L].tolist()
                 offset += L
                 refs.append(" ".join(vocab.id_to_gloss(t) for t in ids))
                 hyps.append(decoded[i])
 
-    score = wer(refs, hyps)
-    print(f"{args.split} WER: {score:.4f}  (n={len(refs)})")
+    metrics = compute_all(refs, hyps)
+    print(f"[{args.split}] WER={metrics['wer']:.4f}  CER={metrics['cer']:.4f}  "
+          f"GlossAcc={metrics['gloss_accuracy']:.4f}  (n={metrics['num_samples']})")
 
     out_dir = Path(paths["outputs_dir"])
     out_dir.mkdir(parents=True, exist_ok=True)
-    out_csv = out_dir / f"predictions_{args.split}.csv"
-    pd.DataFrame({"reference": refs, "hypothesis": hyps}).to_csv(out_csv, index=False)
-    print(f"Saved predictions -> {out_csv}")
+
+    pred_csv = out_dir / f"predictions_{args.split}.csv"
+    pd.DataFrame({"reference": refs, "hypothesis": hyps}).to_csv(pred_csv, index=False)
+
+    eval_json = out_dir / "evaluation.json"
+    payload = {"split": args.split, "checkpoint": str(ckpt_path), **metrics}
+    with open(eval_json, "w", encoding="utf-8") as f:
+        json.dump(payload, f, ensure_ascii=False, indent=2)
+
+    print(f"Saved predictions -> {pred_csv}")
+    print(f"Saved metrics     -> {eval_json}")
 
 
 if __name__ == "__main__":

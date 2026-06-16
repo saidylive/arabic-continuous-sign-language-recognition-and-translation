@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build train/dev/test manifests from the raw manifest. Run from project root.
+# Build train/dev/test pose manifests from pose_metadata.csv. Run from project root.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

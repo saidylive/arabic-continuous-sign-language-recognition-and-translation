@@ -1,42 +1,47 @@
-# Baseline configuration for Isharah-1000 BiLSTM + CTC
+# Baseline configuration for the Isharah **Pose** BiLSTM + CTC pipeline.
 # All paths are relative to the project root.
 
 seed: 42
 
-dataset:
-  hf_repo: snalyami/Isharah
-  subset: Isharah-1000          # TODO: adjust if the real config/subset name differs after inspection
-  # Column names are intentionally NOT hard-coded here. download_isharah.py inspects
-  # the schema and writes the resolved field names into the raw manifest. Override below
-  # only if auto-detection picks the wrong columns.
+dataset: IsharahPose          # pose-sequence dataset (not raw video)
+input_type: pose              # model consumes [B, T, F] pose features
+model: bilstm_ctc
+
+source:
+  hf_repo: snalyami/Isharah   # TODO: confirm the pose repo/config id after inspection
+  subset: Isharah-1000        # first target subset
+  # Pose column / field names are auto-detected by download_pose_dataset.py and printed
+  # for verification; override here only if auto-detection picks the wrong field.
   fields:
-    video_id: null             # e.g. "id" / "file_name"  (null = auto-detect)
-    video_path: null           # e.g. "video" / "path" / "url"
-    gloss_text: null           # e.g. "gloss" / "annotation"
-    arabic_text: null          # e.g. "translation" / "text_ar"
+    sample_id: null
+    pose: null
+    gloss_text: null
+    arabic_text: null
 
 paths:
-  raw_manifest: data/manifests/isharah_1000_raw.csv
+  pose_metadata: data/manifests/pose_metadata.csv
   train_manifest: data/manifests/train.csv
   dev_manifest: data/manifests/dev.csv
   test_manifest: data/manifests/test.csv
   vocab: data/processed/gloss_vocab.json
-  keypoints_dir: data/processed/keypoints
+  poses_dir: data/processed/poses
+  normalized_dir: data/processed/normalized
   checkpoints_dir: checkpoints
   outputs_dir: outputs
 
 features:
-  # MediaPipe Holistic landmark slices used to build the per-frame feature vector.
-  use_pose: true               # upper-body pose landmarks
-  use_left_hand: true
-  use_right_hand: true
-  pose_upper_body_indices: [0, 11, 12, 13, 14, 15, 16, 23, 24]  # nose, shoulders, elbows, wrists, hips
-  num_dims: 3                  # x, y, z per landmark
+  # Pose normalization (applied in the dataset transform). F is auto-inferred per file.
   normalize: true
+  num_dims: 3                 # x, y, z per landmark   # TODO: confirm from real schema
+  shoulder_left_idx: 1        # landmark index of left shoulder within the per-frame vector
+  shoulder_right_idx: 2       # landmark index of right shoulder
+  smooth_window: 3            # temporal moving-average window (frames)
+  subsample: 1                # keep every Nth frame (1 = no subsampling)
+  max_len: null               # cap sequence length (null = unlimited)
 
 model:
   name: bilstm_ctc
-  input_dim: null              # auto-inferred from keypoint files at train time
+  input_dim: null             # auto-inferred from pose files at train time
   proj_dim: 256
   hidden_dim: 256
   num_layers: 2
@@ -45,10 +50,26 @@ model:
 
 training:
   epochs: 30
-  batch_size: 8
+  batch_size: 16
   lr: 0.0003
   weight_decay: 0.0001
   grad_clip: 5.0
   num_workers: 2
-  device: auto                 # auto | cpu | cuda
-  log_every: 10                # steps
+  device: auto                # auto | cpu | cuda | mps
+  log_every: 10               # steps
+  augment:                    # pose augmentation (train split only)
+    enabled: true
+    temporal_jitter_max: 2    # +/- frames of per-step jitter
+    frame_drop_prob: 0.1      # probability of dropping a frame
+    gaussian_sigma: 0.01      # std of noise added to present landmarks
+
+# Real-time inference window (src/inference/realtime_pose_stream.py)
+realtime:
+  window: 64
+  stride: 16
+  fps: 25
+
+# Gloss -> Arabic translation stage (preserved)
+translation:
+  model_name: google/mt5-small
+  max_new_tokens: 64

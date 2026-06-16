@@ -1,4 +1,6 @@
-"""Train the BiLSTM+CTC baseline on Isharah keypoints.
+"""Train the BiLSTM+CTC baseline on Isharah **pose** sequences.
+
+Pose pipeline: [B, T, F] pose -> BiLSTM+CTC -> gloss. No frame/image loading.
 
 Usage:
     python src/training/train_ctc.py --config configs/baseline.yaml
@@ -7,15 +9,18 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
-from typing import Dict, List
+from typing import Callable, Dict, List, Optional
 
+import numpy as np
 import torch
 import torch.nn as nn
 import yaml
 from torch.utils.data import DataLoader
 
-from src.data.dataset import IsharahKeypointDataset, collate_fn
+from src.data.dataset import IsharahPoseDataset, collate_fn
+from src.features.normalize_pose import process as normalize_process
 from src.models.bilstm_ctc import BiLSTMCTC
+from src.training.augment_pose import PoseAugment
 from src.training.decode import greedy_decode_strings
 from src.utils.metrics import wer
 from src.utils.seed import set_seed
@@ -28,36 +33,67 @@ def load_config(path: str) -> Dict:
 
 
 def resolve_device(pref: str) -> torch.device:
+    # NOTE: `aten::_ctc_loss` is not implemented on Apple MPS, so `auto` never selects
+    # MPS for this CTC baseline (CUDA -> CPU). To force it anyway, set device: mps in
+    # the config and export PYTORCH_ENABLE_MPS_FALLBACK=1.
     if pref == "auto":
         if torch.cuda.is_available():
             return torch.device("cuda")
-        if getattr(torch.backends, "mps", None) and torch.backends.mps.is_available():
-            return torch.device("mps")
         return torch.device("cpu")
     return torch.device(pref)
 
 
-def references_from_dataset(ds: IsharahKeypointDataset) -> List[str]:
-    return [rec["gloss"] for rec in ds.records]
+def make_transform(cfg: Dict, training: bool) -> Optional[Callable]:
+    """Build the per-sample pose transform: optional normalization, then (train) augmentation."""
+    feats = cfg.get("features", {})
+    norm_kwargs = dict(
+        num_dims=feats.get("num_dims", 3),
+        left_idx=feats.get("shoulder_left_idx", 1),
+        right_idx=feats.get("shoulder_right_idx", 2),
+        smooth_window=feats.get("smooth_window", 3),
+        subsample_factor=feats.get("subsample", 1),
+        max_len=feats.get("max_len", None),
+    )
+    do_norm = feats.get("normalize", True)
+
+    aug = None
+    if training and cfg["training"].get("augment", {}).get("enabled", False):
+        a = cfg["training"]["augment"]
+        aug = PoseAugment(
+            enabled=True,
+            temporal_jitter_max=a.get("temporal_jitter_max", 2),
+            frame_drop_prob=a.get("frame_drop_prob", 0.1),
+            gaussian_sigma=a.get("gaussian_sigma", 0.01),
+            seed=cfg.get("seed", 42),
+        )
+
+    if not do_norm and aug is None:
+        return None
+
+    def transform(seq: np.ndarray) -> np.ndarray:
+        if do_norm:
+            seq = normalize_process(seq, **norm_kwargs)
+        if aug is not None:
+            seq = aug(seq)
+        return seq
+
+    return transform
 
 
 @torch.no_grad()
-def evaluate_split(model, loader, ds, vocab, device) -> float:
-    """Return WER over a loader. Relies on collate NOT shuffling order vs ds.records
-    is not guaranteed, so we decode batch-by-batch and compare against the batch's
-    own targets reconstructed from target tensors."""
+def evaluate_split(model, loader, vocab, device) -> float:
     model.eval()
     refs: List[str] = []
     hyps: List[str] = []
-    for xs, targets, in_lens, tgt_lens in loader:
-        xs = xs.to(device)
-        log_probs = model(xs, in_lens.to(device))
+    for batch in loader:
+        pose = batch["pose"].to(device)
+        in_lens = batch["input_lengths"]
+        log_probs = model(pose, in_lens.to(device))
         decoded = greedy_decode_strings(log_probs, in_lens, vocab)
 
-        # Reconstruct reference strings from the flattened target tensor.
         offset = 0
-        for i, L in enumerate(tgt_lens.tolist()):
-            ids = targets[offset : offset + L].tolist()
+        for i, L in enumerate(batch["target_lengths"].tolist()):
+            ids = batch["labels"][offset : offset + L].tolist()
             offset += L
             refs.append(" ".join(vocab.id_to_gloss(t) for t in ids))
             hyps.append(decoded[i])
@@ -65,9 +101,8 @@ def evaluate_split(model, loader, ds, vocab, device) -> float:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Train BiLSTM+CTC baseline.")
+    parser = argparse.ArgumentParser(description="Train BiLSTM+CTC pose baseline.")
     parser.add_argument("--config", default="configs/baseline.yaml")
-    parser.add_argument("--limit", type=int, default=None, help="Override: cap samples for a quick run.")
     args = parser.parse_args()
 
     cfg = load_config(args.config)
@@ -89,8 +124,10 @@ def main() -> None:
         print(f"Saved vocab ({len(vocab)}) -> {vocab_path}")
 
     # ---- data --------------------------------------------------------------
-    train_ds = IsharahKeypointDataset(paths["train_manifest"], paths["keypoints_dir"], vocab)
-    dev_ds = IsharahKeypointDataset(paths["dev_manifest"], paths["keypoints_dir"], vocab)
+    train_tf = make_transform(cfg, training=True)
+    eval_tf = make_transform(cfg, training=False)
+    train_ds = IsharahPoseDataset(paths["train_manifest"], vocab, transform=train_tf)
+    dev_ds = IsharahPoseDataset(paths["dev_manifest"], vocab, transform=eval_tf)
     input_dim = train_ds.feature_dim()
     print(f"Train: {len(train_ds)} | Dev: {len(dev_ds)} | feature_dim={input_dim}")
 
@@ -125,11 +162,13 @@ def main() -> None:
     for epoch in range(1, cfg["training"]["epochs"] + 1):
         model.train()
         running = 0.0
-        for step, (xs, targets, in_lens, tgt_lens) in enumerate(train_loader, 1):
-            xs, targets = xs.to(device), targets.to(device)
-            log_probs = model(xs, in_lens.to(device))   # [T, B, C]
+        for step, batch in enumerate(train_loader, 1):
+            pose = batch["pose"].to(device)
+            targets = batch["labels"].to(device)
+            in_lens = batch["input_lengths"]
+            tgt_lens = batch["target_lengths"]
 
-            # CTC requires input_lengths <= T and >= target_lengths.
+            log_probs = model(pose, in_lens.to(device))   # [T, B, C]
             loss = criterion(log_probs, targets, in_lens.to(device), tgt_lens.to(device))
 
             optimizer.zero_grad()
@@ -142,21 +181,19 @@ def main() -> None:
                 print(f"  epoch {epoch} step {step}/{len(train_loader)} loss {loss.item():.4f}")
 
         avg_loss = running / max(1, len(train_loader))
-        dev_wer = evaluate_split(model, dev_loader, dev_ds, vocab, device)
+        dev_wer = evaluate_split(model, dev_loader, vocab, device)
         print(f"[epoch {epoch}] train_loss={avg_loss:.4f} dev_WER={dev_wer:.4f}")
 
-        # checkpoint
-        torch.save(
-            {"model": model.state_dict(), "config": cfg, "input_dim": input_dim, "vocab": vocab.id_to_gloss_list},
-            ckpt_dir / "last.pt",
-        )
+        ckpt = {
+            "model": model.state_dict(),
+            "config": cfg,
+            "input_dim": input_dim,
+            "vocab": vocab.id_to_gloss_list,
+        }
+        torch.save(ckpt, ckpt_dir / "last.pt")
         if dev_wer < best_wer:
             best_wer = dev_wer
-            torch.save(
-                {"model": model.state_dict(), "config": cfg, "input_dim": input_dim,
-                 "vocab": vocab.id_to_gloss_list, "dev_wer": dev_wer, "epoch": epoch},
-                ckpt_dir / "best.pt",
-            )
+            torch.save({**ckpt, "dev_wer": dev_wer, "epoch": epoch}, ckpt_dir / "best.pt")
             print(f"  ** new best dev_WER={dev_wer:.4f} -> {ckpt_dir / 'best.pt'}")
 
     print(f"\nTraining done. Best dev WER: {best_wer:.4f}")

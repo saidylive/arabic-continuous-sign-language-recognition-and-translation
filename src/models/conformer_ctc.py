@@ -1,8 +1,9 @@
-"""Conformer-style CTC encoder (lightweight placeholder for a stronger baseline).
+"""Conformer-style CTC encoder for pose sequences (stronger baseline option).
 
-This is a self-contained Transformer-encoder + convolution variant that conforms
-to the same forward contract as BiLSTMCTC (returns [T, B, C] log-probs), so it can
-be dropped into the training loop later. It is NOT tuned; treat as a starting point.
+Same forward contract as BiLSTMCTC for the pose pipeline:
+    Input  : [B, T, F]   (F = pose features per frame)
+    Output : [T, B, C]   (log-probabilities for nn.CTCLoss)
+It can be dropped into the training loop in place of BiLSTMCTC. It is NOT tuned.
 
 TODO: replace the encoder block with a full Conformer (relative attention, macaron
 FFN, conv module) once the BiLSTM baseline is validated.
