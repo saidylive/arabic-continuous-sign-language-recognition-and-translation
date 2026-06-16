@@ -4,7 +4,11 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 LIMIT="${LIMIT:-}"
+LABELS="${LABELS:-data/raw/labels.csv}"
 CMD=(python src/data/build_manifest.py)
+if [[ -f "$LABELS" ]]; then
+  CMD+=(--labels "$LABELS")
+fi
 if [[ -n "$LIMIT" ]]; then
   CMD+=(--limit "$LIMIT")
 fi

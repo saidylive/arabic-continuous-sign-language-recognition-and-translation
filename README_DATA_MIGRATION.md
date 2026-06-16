@@ -55,50 +55,74 @@ from a separate annotation CSV (keyed by `sample_id`), passed via `--labels`.
    subsample` (`normalize_pose.process`) → `data/processed/pose/sample_NNNNNN.npy`; splits.
 3. Training reads the normalized `.npy` (pose augmentation applied on-the-fly; no re-normalization).
 
+## Labels source
+
+Labels are NOT in the pose PKL. Two sources, both with `SI` (Signer-Independent) and
+`US` (Unseen-Sentences) tracks; `id` == pose `sample_id`:
+
+| Source | Format | Translation | Test split | Poses covered (of 30k) |
+|---|---|---|---|---|
+| **Local `data/raw/isharah1000/` (preferred)** | `id\|gloss\|text` | ✅ | ✅ | **15,000** |
+| HF `GufranSabri/isharah-selfi` | `id\|gloss` | ❌ | ❌ | 4,949 (SI) |
+
+**Local SI** = `SI/{train,dev,test}.txt` (10,000 / 1,000 / 4,000), and the `text` column
+gives the fluent Arabic translation (→ `arabic_text`, enabling the gloss→Arabic stage). SI
+and US locally are the **same 15,000 ids** under different splits. `fetch_isharah_labels.py`
+parses either source into a labels CSV.
+
+> Coverage: the local annotations cover **15,000 / 30,000** poses (the first 1,000
+> sentences). The remaining 15,000 are isharah-2000's extra sentences — labeling them needs
+> the isharah-2000 annotation files (not present). Adding the HF SI set nets only +1,722.
+
 ## Commands
 
 ```bash
 export PYTHONPATH=.
 
-# 1. Load & standardize the PKL (attach labels if you have them)
-python src/data/load_pose_pkl.py \
-  --input data/raw/pose_data_isharah2000_hands_lips_body.pkl \
-  --labels data/raw/labels.csv          # optional; columns: sample_id,gloss_text,arabic_text,split
+# 1. Load & standardize the PKL (poses only)
+python src/data/load_pose_pkl.py --input data/raw/pose_data_isharah2000_hands_lips_body.pkl
 
-# 2. Build normalized manifests + vocab
-python src/data/build_manifest.py
+# 2. Fetch labels. Preferred: local 3-column source (gloss + Arabic translation + test).
+python src/data/fetch_isharah_labels.py --dir data/raw/isharah1000 --track SI --out data/raw/labels.csv
+#   (or HF gloss-only:  python src/data/fetch_isharah_labels.py --track SI --out data/raw/labels.csv)
+
+# 3. Build manifests: merge labels, keep labeled samples, honor benchmark split, normalize
+python src/data/build_manifest.py --labels data/raw/labels.csv
 python src/utils/vocab.py --train data/manifests/train.csv --out data/processed/gloss_vocab.json
 
-# 3. Validate the data
+# 4. Validate (structure_ok + labels_ok)
 python src/data/validate_pose.py        # -> outputs/data_report.json
 
-# 4. Train (unchanged)
+# 5. Train / evaluate / infer / realtime (unchanged)
 python src/training/train_ctc.py --config configs/baseline.yaml
-
-# 5. Evaluate / infer / realtime — unchanged
-python src/training/evaluate.py --config configs/baseline.yaml --split test
+python src/training/evaluate.py --config configs/baseline.yaml --split dev   # no public test labels
 python src/app/inference.py --pose data/processed/pose/sample_000000.npy --translate
 python src/inference/realtime_pose_stream.py --replay data/processed/pose/sample_000000.npy
 ```
 
+`build_manifest.py --labels` merges onto the existing `standardized.pkl` (no need to
+re-read the multi-GB source PKL). Pass `--keep-unlabeled` to retain pose-only samples.
+
 Shell wrappers: `scripts/load_pose.sh`, `scripts/build_manifest.sh`,
 `scripts/normalize_pose.sh`, `scripts/train_baseline.sh`.
 
-## Validation performed
+## Validation performed (real data)
 
-End-to-end on a synthetic PKL matching the exact notebook schema
-(`dict[sample_id] -> {"keypoints": (T, 86, 2)}`):
+On the **real 30,000-sample PKL** + **SI** labels from `GufranSabri/isharah-selfi`:
 
-- ✓ **schema parsed** — `load_pose_pkl` detected CASE B, `F = 172` consistent
-- ✓ **shapes valid** — manifests with `pose_file`; `validate_pose` → `ok: true`, no NaN/Inf, F consistent
-- ✓ **one batch / one epoch trains** — `feature_dim=172` auto-inferred, **CTC loss computes**
-- ✓ deprecated HF loader refuses to run and points to `load_pose_pkl.py`
+- ✓ **schema parsed** — `load_pose_pkl` CASE B, `F = 172` consistent across all 30k
+- ✓ **structure valid** — `validate_pose` `structure_ok: true` (no NaN/Inf, no missing files/frames, F consistent); seq len 29–843, mean ~187
+- ✓ **labels merged** — 4,949/7,497 SI ids matched; benchmark split honored (train 3,449 / dev 1,500); `labels_ok: true` → `ok: true`
+- ✓ **vocab** — 962 Arabic glosses (+ `<blank>`, `<unk>`)
+- ✓ **training runs** — one epoch on real labeled poses, `feature_dim=172`, **CTC loss computes** (~177)
+- ✓ deprecated HF loader refuses to run and redirects
 
 ## Assumptions & TODOs
 
-- **Labels are external.** The pose PKL has no gloss/Arabic/split — supply `--labels` (and
-  set `source.labels_csv`). Without gloss targets, CTC training has nothing to learn;
-  `build_manifest` and `validate_pose` warn rather than crash.
+- **Labels come from `GufranSabri/isharah-selfi`** (`fetch_isharah_labels.py`), keyed by
+  `sample_id`. Gloss only — no fluent-Arabic translation, so the gloss→Arabic translator
+  has no supervised pairs from this source yet (the gloss is already Arabic).
+- **No public test split** — evaluate on `dev`.
 - **`J = 86` assumed constant** (body = 25). Shoulder anchors are global joints **72 / 73**.
   If `J` differs, update `features.shoulder_left_idx/right_idx`; `validate_pose.py` flags
   feature-dim inconsistency.
@@ -106,7 +130,7 @@ End-to-end on a synthetic PKL matching the exact notebook schema
 
 ## Next steps
 
-1. Obtain/point at the real PKL + the Isharah CSLR annotation CSV (gloss + Arabic + official split).
-2. Run the commands above on the full 30k set; check `outputs/data_report.json`.
-3. Train the BiLSTM baseline, then fine-tune the translator
-   (`python src/translation/train_translation.py`).
+1. Train the BiLSTM baseline on the SI track (or `--track US` / `both` for more coverage).
+2. Evaluate on `dev`; inspect `outputs/predictions_dev.csv`.
+3. Source fluent-Arabic references if you want to train the gloss→Arabic translator
+   (`python src/translation/train_translation.py`); otherwise the gloss output is already Arabic.

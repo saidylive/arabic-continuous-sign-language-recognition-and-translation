@@ -101,7 +101,13 @@ def main() -> None:
     parser.add_argument("--limit", type=int, default=None)
     args = parser.parse_args()
 
-    report: Dict = {"splits": {}, "ok": True}
+    # Two independent verdicts:
+    #   structure_ok — pose tensors are well-formed (shapes, finite values, files present)
+    #   labels_ok    — gloss labels exist (required for CTC training)
+    # `ok` = both. This keeps a perfect-but-unlabeled dataset from masking that the poses
+    # themselves passed every structural check.
+    report: Dict = {"structure_ok": True, "labels_ok": True, "ok": True, "splits": {}}
+    total_gloss = 0
     for split in ["train", "dev", "test"]:
         path = Path(args.manifest_dir) / f"{split}.csv"
         if not path.exists():
@@ -110,8 +116,18 @@ def main() -> None:
         df = pd.read_csv(path)
         split_report = _validate_split(df, args.limit)
         report["splits"][split] = split_report
-        if split_report["issues"] or split_report["missing_pose_files"] or split_report["samples_with_nan_or_inf"]:
-            report["ok"] = False
+        total_gloss += split_report.get("gloss_coverage", 0)
+        # Structural problems only (label gaps tracked separately).
+        structural = (
+            split_report["missing_pose_files"]
+            or split_report["samples_with_nan_or_inf"]
+            or any("gloss" not in i for i in split_report["issues"])
+        )
+        if structural:
+            report["structure_ok"] = False
+
+    report["labels_ok"] = total_gloss > 0
+    report["ok"] = report["structure_ok"] and report["labels_ok"]
 
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -119,7 +135,12 @@ def main() -> None:
         json.dump(report, f, ensure_ascii=False, indent=2)
 
     print(json.dumps(report, ensure_ascii=False, indent=2))
-    print(f"\nData report -> {out}  | ok={report['ok']}")
+    print(f"\nData report -> {out}")
+    print(f"  structure_ok={report['structure_ok']}  labels_ok={report['labels_ok']}  ok={report['ok']}")
+    if report["structure_ok"] and not report["labels_ok"]:
+        print("  -> Poses are valid; only labels are missing. Attach gloss/Arabic with:")
+        print("     python src/data/load_pose_pkl.py --input <pkl> --labels <labels.csv>")
+        print("     then re-run build_manifest.py and validate_pose.py.")
 
 
 if __name__ == "__main__":

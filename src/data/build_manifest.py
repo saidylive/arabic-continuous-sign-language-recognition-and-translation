@@ -53,10 +53,30 @@ def build(args) -> None:
         raise FileNotFoundError(f"{std_path} not found. Run load_pose_pkl.py first.")
     with open(std_path, "rb") as f:
         records: List[Dict] = pickle.load(f)
+    if not records:
+        raise RuntimeError(f"No records in {std_path}.")
+
+    # Optionally merge a labels CSV (sample_id, gloss_text, arabic_text, split) onto the
+    # standardized records here, so we don't re-read the (large) source PKL just to attach
+    # labels. See fetch_isharah_labels.py.
+    if args.labels:
+        from src.data.load_pose_pkl import merge_labels
+
+        matched = merge_labels(records, args.labels)
+        print(f"Merged labels for {matched}/{len(records)} samples from {args.labels}")
+
+    # Keep only labeled samples unless asked otherwise: CTC needs gloss targets, and the
+    # annotation tracks cover a subset of the 30k poses.
+    has_any_gloss = any(r.get("gloss_text") and str(r["gloss_text"]).strip() for r in records)
+    if has_any_gloss and not args.keep_unlabeled:
+        before = len(records)
+        records = [r for r in records if r.get("gloss_text") and str(r["gloss_text"]).strip()]
+        print(f"Filtered to {len(records)}/{before} labeled samples (use --keep-unlabeled to keep all).")
+
     if args.limit:
         records = records[: args.limit]
     if not records:
-        raise RuntimeError(f"No records in {std_path}.")
+        raise RuntimeError("No records left after filtering.")
 
     cfg = load_config(args.config)
     feats = cfg.get("features", {})
@@ -71,6 +91,12 @@ def build(args) -> None:
     do_norm = not args.no_normalize
 
     pose_dir = Path(args.pose_dir)
+    if args.clean and pose_dir.exists():
+        removed = 0
+        for f in pose_dir.glob("*.npy"):
+            f.unlink()
+            removed += 1
+        print(f"--clean: removed {removed} existing .npy from {pose_dir} (avoids stale orphans).")
     pose_dir.mkdir(parents=True, exist_ok=True)
 
     rows: List[Dict] = []
@@ -108,9 +134,17 @@ def build(args) -> None:
 
     # Decide splits.
     df["split"] = df["split"].where(df["split"].isin(["train", "dev", "test"]), "")
-    have_splits = (df["split"] != "").all() and df["split"].nunique() > 1
-    if not have_splits:
-        print("Split labels missing/uniform -> deterministic random split.")
+    any_real_split = (df["split"] != "").any()
+    if any_real_split:
+        # Label-driven: honor the benchmark split from the labels. Any labeled row that is
+        # missing a split (shouldn't normally happen) defaults to train.
+        n_missing = int((df["split"] == "").sum())
+        if n_missing:
+            print(f"{n_missing} labeled rows had no split -> assigned to train.")
+            df.loc[df["split"] == "", "split"] = "train"
+        print(f"Using benchmark splits from labels: {df['split'].value_counts().to_dict()}")
+    else:
+        print("No split labels -> deterministic random split.")
         rng = np.random.default_rng(args.seed)
         idx = rng.permutation(len(df))
         n = len(df)
@@ -135,6 +169,9 @@ def build(args) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Build train/dev/test pose manifests.")
     parser.add_argument("--standardized", default="data/processed/standardized.pkl")
+    parser.add_argument("--labels", default=None, help="Labels CSV (sample_id,gloss_text,arabic_text,split) to merge.")
+    parser.add_argument("--keep-unlabeled", action="store_true", help="Keep samples without gloss labels.")
+    parser.add_argument("--clean", action="store_true", help="Delete existing pose .npy first (avoid stale orphans).")
     parser.add_argument("--config", default="configs/baseline.yaml")
     parser.add_argument("--pose-dir", default="data/processed/pose")
     parser.add_argument("--out-dir", default="data/manifests")

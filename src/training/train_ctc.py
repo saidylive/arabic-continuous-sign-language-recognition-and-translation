@@ -43,18 +43,41 @@ def resolve_device(pref: str) -> torch.device:
     return torch.device(pref)
 
 
+class _PoseTransform:
+    """Picklable per-sample transform: optional normalization, then optional augmentation.
+
+    Must be a top-level class (not a closure) so DataLoader workers can pickle it under
+    Python 3.13's spawn start method.
+    """
+
+    def __init__(self, norm_kwargs: Optional[Dict], aug: Optional[PoseAugment]):
+        self.norm_kwargs = norm_kwargs
+        self.aug = aug
+
+    def __call__(self, seq: np.ndarray) -> np.ndarray:
+        if self.norm_kwargs is not None:
+            seq = normalize_process(seq, **self.norm_kwargs)
+        if self.aug is not None:
+            seq = self.aug(seq)
+        return seq
+
+
 def make_transform(cfg: Dict, training: bool) -> Optional[Callable]:
     """Build the per-sample pose transform: optional normalization, then (train) augmentation."""
     feats = cfg.get("features", {})
-    norm_kwargs = dict(
-        num_dims=feats.get("num_dims", 3),
-        left_idx=feats.get("shoulder_left_idx", 1),
-        right_idx=feats.get("shoulder_right_idx", 2),
-        smooth_window=feats.get("smooth_window", 3),
-        subsample_factor=feats.get("subsample", 1),
-        max_len=feats.get("max_len", None),
-    )
     do_norm = feats.get("normalize", True)
+    norm_kwargs = (
+        dict(
+            num_dims=feats.get("num_dims", 3),
+            left_idx=feats.get("shoulder_left_idx", 1),
+            right_idx=feats.get("shoulder_right_idx", 2),
+            smooth_window=feats.get("smooth_window", 3),
+            subsample_factor=feats.get("subsample", 1),
+            max_len=feats.get("max_len", None),
+        )
+        if do_norm
+        else None
+    )
 
     aug = None
     if training and cfg["training"].get("augment", {}).get("enabled", False):
@@ -67,17 +90,9 @@ def make_transform(cfg: Dict, training: bool) -> Optional[Callable]:
             seed=cfg.get("seed", 42),
         )
 
-    if not do_norm and aug is None:
+    if norm_kwargs is None and aug is None:
         return None
-
-    def transform(seq: np.ndarray) -> np.ndarray:
-        if do_norm:
-            seq = normalize_process(seq, **norm_kwargs)
-        if aug is not None:
-            seq = aug(seq)
-        return seq
-
-    return transform
+    return _PoseTransform(norm_kwargs, aug)
 
 
 @torch.no_grad()

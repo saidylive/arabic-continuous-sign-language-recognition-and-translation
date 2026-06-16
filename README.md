@@ -38,11 +38,18 @@ Prints top-level type, sample count, detected case, a standardized record, and *
 dimensions** (F); writes `data/processed/standardized.pkl` + `data/manifests/pose_metadata.csv`.
 Interactive: `notebooks/01_dataset_inspection.ipynb`.
 
-## 3. Build normalized manifests + vocabulary
+## 3. Fetch gloss labels + build manifests + vocabulary
+
+Labels aren't in the pose PKL. Preferred source is the local `isharah1000` annotations
+(`id|gloss|text` → gloss + Arabic translation + test split, covering 15k poses); fetch them,
+then merge at build time:
 
 ```bash
+python src/data/fetch_isharah_labels.py --dir data/raw/isharah1000 --track SI --out data/raw/labels.csv
+#   (HF gloss-only fallback:  python src/data/fetch_isharah_labels.py --track SI ...)
+
 bash scripts/build_manifest.sh                # or:
-python src/data/build_manifest.py --limit 20
+python src/data/build_manifest.py --labels data/raw/labels.csv
 python src/utils/vocab.py --train data/manifests/train.csv --out data/processed/gloss_vocab.json
 ```
 
