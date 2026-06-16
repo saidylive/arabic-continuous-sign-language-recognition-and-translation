@@ -57,18 +57,31 @@ def gloss_to_arabic(gloss: str) -> str:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Pose -> gloss (-> Arabic) inference.")
-    parser.add_argument("--pose", required=True, help="Path to a pose .npy of shape [T, F].")
+    parser = argparse.ArgumentParser(description="Pose/video -> gloss (-> Arabic) inference.")
+    src = parser.add_mutually_exclusive_group(required=True)
+    src.add_argument("--pose", help="Path to a pre-extracted pose .npy of shape [T, F].")
+    src.add_argument("--video", help="Path to a video file (poses extracted via MediaPipe Holistic).")
     parser.add_argument("--checkpoint", default="checkpoints/best.pt")
     parser.add_argument("--translate", action="store_true", help="Also run gloss->Arabic.")
+    parser.add_argument("--no-lips", action="store_true", help="Zero the lip block (video only).")
     args = parser.parse_args()
-
-    if not Path(args.pose).exists():
-        raise FileNotFoundError(args.pose)
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model, vocab, cfg = load_model(args.checkpoint, device)
-    pose = np.load(args.pose).astype(np.float32)
+
+    if args.video:
+        if not Path(args.video).exists():
+            raise FileNotFoundError(args.video)
+        from src.features.extract_pose_live import extract_video
+
+        pose = extract_video(args.video, use_lips=not args.no_lips)
+        if pose is None:
+            raise RuntimeError(f"No frames decoded from {args.video}")
+        print(f"Extracted poses {pose.shape} from {args.video}")
+    else:
+        if not Path(args.pose).exists():
+            raise FileNotFoundError(args.pose)
+        pose = np.load(args.pose).astype(np.float32)
 
     gloss = predict_gloss_from_pose(pose, model, vocab, cfg, device)
     print(f"Predicted gloss: {gloss}")

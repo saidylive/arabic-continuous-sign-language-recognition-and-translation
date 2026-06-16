@@ -98,27 +98,44 @@ Drive. See [notebooks/README.md](notebooks/README.md) for the full workflow.
 
 ```bash
 python src/training/evaluate.py --config configs/baseline.yaml --split test
+# beam-search decoding (slower, usually lower WER than greedy):
+python src/training/evaluate.py --checkpoint checkpoints/best_conformer.pt --split test \
+    --decode beam --beam-width 10
 ```
 
-Prints **WER / CER / gloss accuracy**, writes `outputs/predictions_test.csv` and
+`--decode` selects the CTC decoder: `greedy` (default, fast) or `beam` (prefix beam
+search, no LM — slower but typically a few WER points better). Tune with `--beam-width`
+and `--beam-topk` (per-frame symbol pruning). Prints **WER / CER / gloss accuracy**, writes `outputs/predictions_test.csv` and
 `outputs/evaluation.json`.
 
-## 7. Single-sample inference
+## 7. Inference from a pose file or a video
 
 ```bash
-python src/app/inference.py --pose data/processed/pose/sample_000000.npy --checkpoint checkpoints/best.pt --translate
+# pre-extracted pose .npy
+python src/app/inference.py --pose data/processed/pose/sample_000000.npy --translate
+
+# straight from a video file (poses extracted live via MediaPipe Holistic)
+pip install opencv-python mediapipe          # only needed for video/webcam
+python src/app/inference.py --video clip.mp4 --translate
 ```
 
-## 8. Real-time mode
+## 8. Real-time mode (webcam / video stream)
 
 ```bash
-python src/inference/realtime_pose_stream.py --checkpoint checkpoints/best.pt \
-    --replay data/processed/pose/sample_000000.npy
+# webcam (default), live rolling gloss + Arabic + confidence
+python src/inference/realtime_pose_stream.py --checkpoint checkpoints/best.pt
+
+# a video file as a live stream, or replay a saved pose .npy
+python src/inference/realtime_pose_stream.py --video clip.mp4
+python src/inference/realtime_pose_stream.py --replay data/processed/pose/sample_000000.npy
 ```
 
-`camera → live pose stream → 64-frame window → CSLR → gloss → Arabic`, showing partial
-gloss, Arabic subtitle, and confidence. Plug a live pose source into
-`PoseStreamer.from_camera()`.
+`video → MediaPipe Holistic pose → 64-frame window → CTC gloss → mT5 Arabic`. The live
+extractor ([src/features/extract_pose_live.py](src/features/extract_pose_live.py)) reproduces the
+training 86-joint layout — hands and body match exactly; the **19 lip indices are a
+best-effort guess** (use `--no-lips` to zero them). Expect live accuracy below the test-set
+number due to this and webcam domain shift; the shoulder-based normalization cancels
+camera scale/position differences.
 
 ## 9. Gloss → Arabic translation
 

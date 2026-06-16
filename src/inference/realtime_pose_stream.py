@@ -49,8 +49,8 @@ class PoseStreamer:
     """Yields per-frame pose vectors [F].
 
     Replace `from_camera` with a real pose source. `from_npy` replays a saved
-    sequence at a target FPS for offline testing.
-    TODO: wire `from_camera` to the project's chosen on-device pose estimator.
+    sequence at a target FPS for offline testing. `from_camera` / `from_video` extract
+    poses live via MediaPipe Holistic (src/features/extract_pose_live.py).
     """
 
     @staticmethod
@@ -63,11 +63,31 @@ class PoseStreamer:
             yield frame
 
     @staticmethod
-    def from_camera() -> Iterator[np.ndarray]:  # pragma: no cover - hardware dependent
-        raise NotImplementedError(
-            "Connect a live pose source here (yield [F] pose vectors per frame). "
-            "The model consumes poses only — no raw video frames."
-        )
+    def from_camera(cam_index: int = 0, use_lips: bool = True) -> Iterator[np.ndarray]:  # pragma: no cover
+        from src.features.extract_pose_live import stream_camera
+
+        return stream_camera(cam_index=cam_index, use_lips=use_lips)
+
+    @staticmethod
+    def from_video(path: str, use_lips: bool = True) -> Iterator[np.ndarray]:
+        """Replay a video file as a live pose stream (extract per frame)."""
+        from src.features.extract_pose_live import HolisticPoseExtractor
+
+        try:
+            import cv2
+        except ImportError as e:  # pragma: no cover
+            raise ImportError("opencv-python required for --video.") from e
+        cap = cv2.VideoCapture(str(path))
+        ext = HolisticPoseExtractor(use_lips=use_lips)
+        try:
+            while True:
+                ok, f = cap.read()
+                if not ok:
+                    break
+                yield ext.frame(f)
+        finally:
+            cap.release()
+            ext.close()
 
 
 @torch.no_grad()
@@ -151,6 +171,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Real-time pose-stream CSLR + Arabic.")
     parser.add_argument("--checkpoint", default="checkpoints/best.pt")
     parser.add_argument("--replay", default=None, help="Replay a pose .npy as a live stream.")
+    parser.add_argument("--video", default=None, help="Stream a video file (MediaPipe pose per frame).")
+    parser.add_argument("--cam-index", type=int, default=0, help="Webcam index (default source).")
+    parser.add_argument("--no-lips", action="store_true", help="Zero the lip block instead of FaceMesh lips.")
     parser.add_argument("--fps", type=float, default=25.0)
     parser.add_argument("--window", type=int, default=WINDOW)
     parser.add_argument("--stride", type=int, default=16)
@@ -161,8 +184,12 @@ def main() -> None:
         if not Path(args.replay).exists():
             raise FileNotFoundError(args.replay)
         stream = PoseStreamer.from_npy(args.replay, fps=args.fps)
+    elif args.video:
+        if not Path(args.video).exists():
+            raise FileNotFoundError(args.video)
+        stream = PoseStreamer.from_video(args.video, use_lips=not args.no_lips)
     else:
-        stream = PoseStreamer.from_camera()
+        stream = PoseStreamer.from_camera(cam_index=args.cam_index, use_lips=not args.no_lips)
 
     run_stream(
         stream,

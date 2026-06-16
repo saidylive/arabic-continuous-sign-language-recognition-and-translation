@@ -20,7 +20,7 @@ from torch.utils.data import DataLoader
 from src.data.dataset import IsharahPoseDataset, collate_fn
 from src.features.normalize_pose import process as normalize_process
 from src.models.factory import build_model
-from src.training.decode import greedy_decode_strings
+from src.training.decode import beam_search_decode_strings, greedy_decode_strings
 from src.utils.metrics import compute_all
 from src.utils.vocab import Vocab
 
@@ -54,6 +54,10 @@ def main() -> None:
     parser.add_argument("--config", default="configs/baseline.yaml")
     parser.add_argument("--split", default="test", choices=["dev", "test"])
     parser.add_argument("--checkpoint", default=None, help="Defaults to <checkpoints>/best.pt")
+    parser.add_argument("--decode", default="greedy", choices=["greedy", "beam"],
+                        help="CTC decoder. 'beam' is slower but usually lowers WER.")
+    parser.add_argument("--beam-width", type=int, default=10)
+    parser.add_argument("--beam-topk", type=int, default=25, help="Per-frame symbol pruning for beam.")
     args = parser.parse_args()
 
     cfg = load_config(args.config)
@@ -79,6 +83,8 @@ def main() -> None:
     ds = IsharahPoseDataset(manifest, vocab, transform=make_eval_transform(cfg))
     loader = DataLoader(ds, batch_size=cfg["training"]["batch_size"], shuffle=False, collate_fn=collate_fn)
 
+    print(f"Decoding: {args.decode}" + (f" (beam_width={args.beam_width}, topk={args.beam_topk})"
+                                          if args.decode == "beam" else ""))
     refs: List[str] = []
     hyps: List[str] = []
     with torch.no_grad():
@@ -86,7 +92,12 @@ def main() -> None:
             pose = batch["pose"].to(device)
             in_lens = batch["input_lengths"]
             log_probs = model(pose, in_lens.to(device))
-            decoded = greedy_decode_strings(log_probs, in_lens, vocab)
+            if args.decode == "beam":
+                decoded = beam_search_decode_strings(
+                    log_probs, in_lens, vocab, beam_width=args.beam_width, topk=args.beam_topk
+                )
+            else:
+                decoded = greedy_decode_strings(log_probs, in_lens, vocab)
             offset = 0
             for i, L in enumerate(batch["target_lengths"].tolist()):
                 ids = batch["labels"][offset : offset + L].tolist()
