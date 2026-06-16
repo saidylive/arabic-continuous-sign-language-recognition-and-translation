@@ -1,0 +1,54 @@
+# Baseline configuration for Isharah-1000 BiLSTM + CTC
+# All paths are relative to the project root.
+
+seed: 42
+
+dataset:
+  hf_repo: snalyami/Isharah
+  subset: Isharah-1000          # TODO: adjust if the real config/subset name differs after inspection
+  # Column names are intentionally NOT hard-coded here. download_isharah.py inspects
+  # the schema and writes the resolved field names into the raw manifest. Override below
+  # only if auto-detection picks the wrong columns.
+  fields:
+    video_id: null             # e.g. "id" / "file_name"  (null = auto-detect)
+    video_path: null           # e.g. "video" / "path" / "url"
+    gloss_text: null           # e.g. "gloss" / "annotation"
+    arabic_text: null          # e.g. "translation" / "text_ar"
+
+paths:
+  raw_manifest: data/manifests/isharah_1000_raw.csv
+  train_manifest: data/manifests/train.csv
+  dev_manifest: data/manifests/dev.csv
+  test_manifest: data/manifests/test.csv
+  vocab: data/processed/gloss_vocab.json
+  keypoints_dir: data/processed/keypoints
+  checkpoints_dir: checkpoints
+  outputs_dir: outputs
+
+features:
+  # MediaPipe Holistic landmark slices used to build the per-frame feature vector.
+  use_pose: true               # upper-body pose landmarks
+  use_left_hand: true
+  use_right_hand: true
+  pose_upper_body_indices: [0, 11, 12, 13, 14, 15, 16, 23, 24]  # nose, shoulders, elbows, wrists, hips
+  num_dims: 3                  # x, y, z per landmark
+  normalize: true
+
+model:
+  name: bilstm_ctc
+  input_dim: null              # auto-inferred from keypoint files at train time
+  proj_dim: 256
+  hidden_dim: 256
+  num_layers: 2
+  dropout: 0.3
+  bidirectional: true
+
+training:
+  epochs: 30
+  batch_size: 8
+  lr: 0.0003
+  weight_decay: 0.0001
+  grad_clip: 5.0
+  num_workers: 2
+  device: auto                 # auto | cpu | cuda
+  log_every: 10                # steps

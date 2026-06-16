@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+.ipynb_checkpoints/
+
+# Data & artifacts (keep folder structure via .gitkeep)
+data/raw/*
+data/processed/*
+data/manifests/*.csv
+!data/**/.gitkeep
+checkpoints/
+outputs/
+logs/
+
+# Secrets / env (keep the template)
+.env
+!.env.example
+
+# HF / cache
+.cache/
+*.npy
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/

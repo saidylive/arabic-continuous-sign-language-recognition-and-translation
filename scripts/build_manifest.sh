@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Build train/dev/test manifests from the raw manifest. Run from project root.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+LIMIT="${LIMIT:-}"
+CMD=(python src/data/build_manifest.py)
+if [[ -n "$LIMIT" ]]; then
+  CMD+=(--limit "$LIMIT")
+fi
+
+echo "Running: ${CMD[*]}"
+"${CMD[@]}"
+
+# Build the gloss vocabulary from the freshly written train manifest.
+python src/utils/vocab.py --train data/manifests/train.csv --out data/processed/gloss_vocab.json
