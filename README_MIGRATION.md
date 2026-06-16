@@ -112,7 +112,7 @@ Validated end-to-end on a synthetic pose fixture (no network needed):
    blocks in `configs/baseline.yaml` if needed.
 2. **Confirm `shoulder_left_idx` / `shoulder_right_idx`** in `configs/baseline.yaml` match
    the real landmark ordering (used for pose normalization).
-3. **Fine-tune the translator.** `src/translation/gloss_to_arabic.py` loads raw
-   `mt5-small` and falls back to gloss passthrough; train it on the
-   `(gloss_text, arabic_text)` manifest pairs and point `translation.model_name` at it.
+3. **Fine-tune the translator.** Run `python src/translation/train_translation.py
+   --config configs/baseline.yaml` (mT5-small on the `(gloss_text, arabic_text)` manifest
+   pairs); it saves to `checkpoints/translation/`. Point `translation.model_name` there.
 4. **Wire a live pose source** into `PoseStreamer.from_camera()` for true real-time use.

@@ -8,14 +8,18 @@ raw model is not meaningful for SL gloss->Arabic, so a non-fatal fallback return
 gloss unchanged and logs a warning. Fine-tune on (gloss_text, arabic_text) pairs from
 the manifests, then point `--model` / `model_name` at the checkpoint.
 
-TODO: add a training script (src/translation/train_translation.py) for fine-tuning
-mT5-small on the Isharah gloss/Arabic pairs.
+Fine-tune with:
+    python src/translation/train_translation.py --config configs/baseline.yaml
+then set `translation.model_name: checkpoints/translation` in the config.
 """
 from __future__ import annotations
 
 from typing import List, Optional
 
 DEFAULT_MODEL = "google/mt5-small"
+# Task prefix prepended to the gloss at both fine-tuning and inference time.
+# train_translation.py imports this so the two stages stay in sync.
+PROMPT_PREFIX = "translate gloss to Arabic: "
 
 
 class GlossToArabicTranslator:
@@ -49,8 +53,7 @@ class GlossToArabicTranslator:
             return gloss
         import torch
 
-        # TODO: match the prompt/prefix used during fine-tuning.
-        prompt = f"translate gloss to Arabic: {gloss}"
+        prompt = f"{PROMPT_PREFIX}{gloss}"
         inputs = self._tokenizer(prompt, return_tensors="pt", truncation=True).to(self._device)
         with torch.no_grad():
             out = self._model.generate(**inputs, max_new_tokens=self.max_new_tokens)

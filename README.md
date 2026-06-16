@@ -107,8 +107,13 @@ gloss, Arabic subtitle, and confidence. Plug a live pose source into
 ## 9. Gloss → Arabic translation
 
 `src/translation/gloss_to_arabic.py` wraps **mT5-small**. Without a fine-tuned checkpoint
-it falls back to gloss passthrough; fine-tune on the `(gloss_text, arabic_text)` manifest
-pairs and set `translation.model_name` in the config.
+it falls back to gloss passthrough. Fine-tune on the `(gloss_text, arabic_text)` manifest
+pairs, then set `translation.model_name` to the output dir:
+
+```bash
+python src/translation/train_translation.py --config configs/baseline.yaml
+# -> saves to checkpoints/translation/ ; set translation.model_name: checkpoints/translation
+```
 
 ## Quick smoke test (tiny sample)
 
