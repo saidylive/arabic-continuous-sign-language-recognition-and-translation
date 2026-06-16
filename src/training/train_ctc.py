@@ -19,7 +19,7 @@ from torch.utils.data import DataLoader
 
 from src.data.dataset import IsharahPoseDataset, collate_fn
 from src.features.normalize_pose import process as normalize_process
-from src.models.bilstm_ctc import BiLSTMCTC
+from src.models.factory import build_model
 from src.training.augment_pose import PoseAugment
 from src.training.decode import greedy_decode_strings
 from src.utils.metrics import wer
@@ -151,17 +151,8 @@ def main() -> None:
     train_loader = DataLoader(train_ds, batch_size=bs, shuffle=True, collate_fn=collate_fn, num_workers=nw)
     dev_loader = DataLoader(dev_ds, batch_size=bs, shuffle=False, collate_fn=collate_fn, num_workers=nw)
 
-    # ---- model -------------------------------------------------------------
-    m = cfg["model"]
-    model = BiLSTMCTC(
-        input_dim=input_dim,
-        vocab_size=len(vocab),
-        proj_dim=m["proj_dim"],
-        hidden_dim=m["hidden_dim"],
-        num_layers=m["num_layers"],
-        dropout=m["dropout"],
-        bidirectional=m["bidirectional"],
-    ).to(device)
+    # ---- model (bilstm_ctc / conformer_ctc per cfg.model.name) -------------
+    model = build_model(cfg["model"], input_dim, len(vocab)).to(device)
 
     criterion = nn.CTCLoss(blank=vocab.blank_id, zero_infinity=True)
     optimizer = torch.optim.AdamW(

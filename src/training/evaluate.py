@@ -19,7 +19,7 @@ from torch.utils.data import DataLoader
 
 from src.data.dataset import IsharahPoseDataset, collate_fn
 from src.features.normalize_pose import process as normalize_process
-from src.models.bilstm_ctc import BiLSTMCTC
+from src.models.factory import build_model
 from src.training.decode import greedy_decode_strings
 from src.utils.metrics import compute_all
 from src.utils.vocab import Vocab
@@ -68,12 +68,10 @@ def main() -> None:
     vocab = Vocab(ckpt["vocab"]) if "vocab" in ckpt else Vocab.load(paths["vocab"])
     input_dim = ckpt["input_dim"]
 
-    m = cfg["model"]
-    model = BiLSTMCTC(
-        input_dim=input_dim, vocab_size=len(vocab), proj_dim=m["proj_dim"],
-        hidden_dim=m["hidden_dim"], num_layers=m["num_layers"],
-        dropout=m["dropout"], bidirectional=m["bidirectional"],
-    ).to(device)
+    # Build the architecture the checkpoint was trained with (bilstm_ctc / conformer_ctc),
+    # falling back to the passed config's model block.
+    model_cfg = ckpt.get("config", {}).get("model", cfg["model"])
+    model = build_model(model_cfg, input_dim, len(vocab)).to(device)
     model.load_state_dict(ckpt["model"])
     model.eval()
 

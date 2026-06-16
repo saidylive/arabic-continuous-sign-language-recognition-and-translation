@@ -15,7 +15,7 @@ import numpy as np
 import torch
 
 from src.features.normalize_pose import process as normalize_process
-from src.models.bilstm_ctc import BiLSTMCTC
+from src.models.factory import build_model
 from src.training.decode import greedy_decode_strings
 from src.utils.vocab import Vocab
 
@@ -24,12 +24,7 @@ def load_model(checkpoint: str, device: torch.device):
     ckpt = torch.load(checkpoint, map_location=device)
     cfg = ckpt["config"]
     vocab = Vocab(ckpt["vocab"])
-    m = cfg["model"]
-    model = BiLSTMCTC(
-        input_dim=ckpt["input_dim"], vocab_size=len(vocab), proj_dim=m["proj_dim"],
-        hidden_dim=m["hidden_dim"], num_layers=m["num_layers"],
-        dropout=m["dropout"], bidirectional=m["bidirectional"],
-    ).to(device)
+    model = build_model(cfg["model"], ckpt["input_dim"], len(vocab)).to(device)
     model.load_state_dict(ckpt["model"])
     model.eval()
     return model, vocab, cfg
