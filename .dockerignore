@@ -1,0 +1,18 @@
+# Keep the build context tiny — only src/ + configs/ are COPYed.
+.venv/
+.git/
+data/
+checkpoints/
+outputs/
+logs/
+notebooks/
+docs/
+*.tar
+*.ipynb
+.env
+.env.example
+**/__pycache__/
+*.pyc
+.DS_Store
+.idea/
+.vscode/

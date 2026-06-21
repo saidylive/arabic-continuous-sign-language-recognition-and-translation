@@ -241,6 +241,47 @@ removed the legacy solutions). Tasks `.task` models auto-download once to
 used to build the training data, so expect a little extra accuracy loss; if hands look
 swapped, set `ISHARAH_SWAP_HANDS=1`.
 
+### Deploy with Docker
+
+A CPU container ([`Dockerfile`](Dockerfile)) bakes in the MediaPipe Tasks models (so it runs
+offline) and serves the app with uvicorn. **Checkpoints are mounted at runtime**, not baked
+into the image.
+
+```bash
+# 1. put your trained checkpoints where compose expects them:
+#    checkpoints/best_conformer.pt                  (recognizer; arch auto-detected)
+#    checkpoints/translation_small_transformer.pt   (translator)
+mkdir -p checkpoints && cp <...>/best.pt checkpoints/best_conformer.pt
+
+# 2. build + run
+docker compose up --build -d          # -> http://<server>:8000
+docker compose logs -f                # watch startup
+docker compose down                   # stop
+```
+
+Or plain Docker:
+
+```bash
+docker build -t isharah-web .
+docker run -d -p 8000:8000 \
+  -e RECOG_CKPT=checkpoints/best_conformer.pt \
+  -e TRANSLATOR=small_transformer \
+  -v "$PWD/checkpoints:/app/checkpoints:ro" \
+  isharah-web
+```
+
+Config is via env (`RECOG_CKPT`, `TRANSLATOR`, `TRANSLATOR_CKPT`, `USE_LIPS`, `ISHARAH_SWAP_HANDS`).
+`GET /api/health` reports the loaded recognizer + arch.
+
+> ⚠️ **Webcam needs HTTPS.** Browsers only allow `getUserMedia` on a **secure context**
+> (`https://` or `localhost`). Over `http://<server-ip>` the **Upload** tab works but the live
+> webcam will not. For production, terminate TLS in front of the container — e.g. Caddy:
+> ```
+> your.domain { reverse_proxy localhost:8000 }   # auto HTTPS via Let's Encrypt
+> ```
+> or nginx/Traefik with a cert. CPU note: MediaPipe + CTC per clip is the latency cost;
+> for GPU, switch the base image to a CUDA one and install the CUDA torch wheel.
+
 ## Quick smoke test (tiny sample)
 
 ```bash

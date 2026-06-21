@@ -1,0 +1,24 @@
+# Lean dependencies for serving the web app (no jupyter/datasets/matplotlib).
+# torch is installed separately (CPU wheel) in the Dockerfile.
+numpy>=1.24
+pandas>=2.0
+pyyaml>=6.0
+tqdm>=4.66
+
+# pose extraction
+opencv-python>=4.8
+mediapipe>=0.10.9
+
+# metrics used by some code paths
+jiwer>=3.0
+sacrebleu>=2.4
+
+# web server
+fastapi>=0.110
+uvicorn[standard]>=0.29
+python-multipart>=0.0.9
+
+# Optional: only needed for the mT5 translator backend (TRANSLATOR=mt5).
+# Uncomment to enable; the from-scratch small_transformer backend needs neither.
+# transformers>=4.40
+# sentencepiece>=0.2

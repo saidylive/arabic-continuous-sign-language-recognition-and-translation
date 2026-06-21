@@ -1,0 +1,17 @@
+services:
+  web:
+    build: .
+    image: isharah-web
+    container_name: isharah-web
+    ports:
+      - "8000:8000"
+    environment:
+      # Point at the checkpoints mounted below. Recognizer arch is auto-detected.
+      RECOG_CKPT: checkpoints/best_conformer.pt
+      TRANSLATOR: small_transformer           # or: mt5 (needs transformers in the image)
+      TRANSLATOR_CKPT: checkpoints/translation_small_transformer.pt
+      USE_LIPS: "1"
+    volumes:
+      # Mount your trained checkpoints (read-only). Must contain the files named above.
+      - ./checkpoints:/app/checkpoints:ro
+    restart: unless-stopped
