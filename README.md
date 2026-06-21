@@ -208,6 +208,39 @@ python src/inference/realtime_pose_stream.py --video clip.mp4 --translator small
 If the small-transformer checkpoint is missing, the cascade prints a note and passes the
 gloss through unchanged (non-fatal).
 
+## 10. Web UI (webcam + video upload)
+
+A browser page for the live cascade: **video → pose (MediaPipe) → gloss (Conformer/BiLSTM
+CTC) → Arabic (small Transformer / mT5)**. Pose extraction runs **server-side in Python**
+(same 86-joint layout as training), so the browser only uploads video.
+
+```bash
+pip install -r requirements.txt                 # adds fastapi, uvicorn, python-multipart (+ opencv, mediapipe)
+cp <your>/runs_conformer/checkpoints/best.pt checkpoints/best_conformer.pt   # the recognizer
+export PYTHONPATH=.
+RECOG_CKPT=checkpoints/best_conformer.pt TRANSLATOR=small_transformer bash scripts/run_web.sh
+# open http://127.0.0.1:8000
+```
+
+- **Webcam tab** — enable camera, then *Start live* (records ~3 s clips in a loop and shows
+  rolling gloss + Arabic) or *Translate one clip*.
+- **Upload tab** — pick a video file and translate it.
+- Translator backend (`small_transformer` / `mt5`) and clip length are selectable in the UI;
+  the recognizer architecture is auto-detected from the checkpoint.
+
+Files: `src/web/app.py` (FastAPI), `src/web/static/index.html`, `scripts/run_web.sh`. Env:
+`RECOG_CKPT`, `TRANSLATOR`, `TRANSLATOR_CKPT`, `USE_LIPS`. It's **chunked near-real-time**
+(CTC needs a window, so output lags one clip); webcam clips are sent as WebM — decoding
+relies on OpenCV's ffmpeg, so if a clip yields no frames, use the upload tab (mp4).
+
+**MediaPipe API:** the extractor auto-picks the available API — legacy `solutions.Holistic`
+(best fidelity, matches training) when present, else the **Tasks API** (HandLandmarker +
+PoseLandmarker + FaceLandmarker) for newer mediapipe (≥ ~0.10.30 / Python 3.13, which
+removed the legacy solutions). Tasks `.task` models auto-download once to
+`data/models/mediapipe/`. The Tasks landmarkers differ slightly from the legacy Holistic
+used to build the training data, so expect a little extra accuracy loss; if hands look
+swapped, set `ISHARAH_SWAP_HANDS=1`.
+
 ## Quick smoke test (tiny sample)
 
 ```bash

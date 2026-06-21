@@ -71,14 +71,14 @@ class PoseStreamer:
     @staticmethod
     def from_video(path: str, use_lips: bool = True) -> Iterator[np.ndarray]:
         """Replay a video file as a live pose stream (extract per frame)."""
-        from src.features.extract_pose_live import HolisticPoseExtractor
+        from src.features.extract_pose_live import make_pose_extractor
 
         try:
             import cv2
         except ImportError as e:  # pragma: no cover
             raise ImportError("opencv-python required for --video.") from e
         cap = cv2.VideoCapture(str(path))
-        ext = HolisticPoseExtractor(use_lips=use_lips)
+        ext = make_pose_extractor(use_lips=use_lips)
         try:
             while True:
                 ok, f = cap.read()

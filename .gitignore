@@ -31,3 +31,7 @@ logs/
 
 # Generated translation data
 data/translation/
+
+# Downloaded MediaPipe Tasks models
+data/models/
+.claude

@@ -94,13 +94,28 @@ class HolisticPoseExtractor:
         self.holistic.close()
 
 
+def make_pose_extractor(use_lips: bool = True):
+    """Return a per-frame pose extractor, picking the available MediaPipe API.
+
+    Legacy `solutions.Holistic` (best fidelity, matches training) when present; otherwise
+    the Tasks API (HandLandmarker + PoseLandmarker + FaceLandmarker) for newer mediapipe
+    builds (>= ~0.10.30 / Python 3.13) that removed the legacy solutions.
+    """
+    _, mp = _import_cv_mp()
+    if hasattr(mp, "solutions"):
+        return HolisticPoseExtractor(use_lips=use_lips)
+    from src.features.extract_pose_tasks import TasksPoseExtractor
+
+    return TasksPoseExtractor(use_lips=use_lips)
+
+
 def extract_video(path: str, use_lips: bool = True, stride: int = 1) -> Optional[np.ndarray]:
     """Extract a whole clip -> [T, 172], or None if no frames decoded."""
     cv2, _ = _import_cv_mp()
     cap = cv2.VideoCapture(str(path))
     if not cap.isOpened():
         return None
-    ext = HolisticPoseExtractor(use_lips=use_lips)
+    ext = make_pose_extractor(use_lips=use_lips)
     frames: List[np.ndarray] = []
     i = 0
     try:
@@ -123,7 +138,7 @@ def stream_camera(cam_index: int = 0, use_lips: bool = True) -> Iterator[np.ndar
     cap = cv2.VideoCapture(cam_index)
     if not cap.isOpened():
         raise RuntimeError(f"Could not open camera index {cam_index}.")
-    ext = HolisticPoseExtractor(use_lips=use_lips)
+    ext = make_pose_extractor(use_lips=use_lips)
     try:
         while True:
             ok, f = cap.read()

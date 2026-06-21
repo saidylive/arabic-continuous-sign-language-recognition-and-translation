@@ -23,6 +23,11 @@ sacrebleu>=2.4    # BLEU / chrF for the gloss->Arabic translator
 opencv-python>=4.8
 mediapipe>=0.10.9
 
+# Web UI (webcam / video upload -> gloss -> Arabic)
+fastapi>=0.110
+uvicorn[standard]>=0.29
+python-multipart>=0.0.9
+
 # Notebook
 jupyter>=1.0
 ipykernel>=6.29
