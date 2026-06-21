@@ -28,3 +28,6 @@ logs/
 .DS_Store
 .idea/
 .vscode/
+
+# Generated translation data
+data/translation/

@@ -49,11 +49,11 @@ def predict_gloss_from_pose(pose: np.ndarray, model, vocab, cfg, device: torch.d
     return greedy_decode_strings(log_probs, in_lens, vocab)[0]
 
 
-def gloss_to_arabic(gloss: str) -> str:
-    """Gloss -> Arabic via the preserved translation stage (mT5-small)."""
-    from src.translation.gloss_to_arabic import gloss_to_arabic as _translate
+def gloss_to_arabic(gloss: str, backend: str = "mt5", checkpoint: str = None) -> str:
+    """Gloss -> Arabic. backend = 'mt5' (default) or 'small_transformer' (from-scratch)."""
+    from src.translation.gloss_to_arabic import SMALL_TF_DEFAULT_CKPT, translate
 
-    return _translate(gloss)
+    return translate(gloss, backend=backend, checkpoint=checkpoint or SMALL_TF_DEFAULT_CKPT)
 
 
 def main() -> None:
@@ -63,6 +63,10 @@ def main() -> None:
     src.add_argument("--video", help="Path to a video file (poses extracted via MediaPipe Holistic).")
     parser.add_argument("--checkpoint", default="checkpoints/best.pt")
     parser.add_argument("--translate", action="store_true", help="Also run gloss->Arabic.")
+    parser.add_argument("--translator", default="mt5", choices=["mt5", "small_transformer"],
+                        help="Translation backend for --translate.")
+    parser.add_argument("--translator-checkpoint", default="checkpoints/translation_small_transformer.pt",
+                        help="Checkpoint for the small_transformer backend.")
     parser.add_argument("--no-lips", action="store_true", help="Zero the lip block (video only).")
     args = parser.parse_args()
 
@@ -86,7 +90,7 @@ def main() -> None:
     gloss = predict_gloss_from_pose(pose, model, vocab, cfg, device)
     print(f"Predicted gloss: {gloss}")
     if args.translate:
-        print(f"Arabic: {gloss_to_arabic(gloss)}")
+        print(f"Arabic: {gloss_to_arabic(gloss, backend=args.translator, checkpoint=args.translator_checkpoint)}")
 
 
 if __name__ == "__main__":

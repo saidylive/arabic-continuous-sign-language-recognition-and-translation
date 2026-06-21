@@ -118,6 +118,8 @@ def run_stream(
     window: int = WINDOW,
     stride: int = 16,
     translate: bool = True,
+    backend: str = "mt5",
+    translator_checkpoint: str = "checkpoints/translation_small_transformer.pt",
     device: Optional[torch.device] = None,
 ) -> None:
     device = device or torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -126,9 +128,14 @@ def run_stream(
     translator = None
     if translate:
         try:
-            from src.translation.gloss_to_arabic import GlossToArabicTranslator
+            if backend == "small_transformer":
+                from src.translation.gloss_to_arabic import SmallTransformerTranslator
 
-            translator = GlossToArabicTranslator()
+                translator = SmallTransformerTranslator(translator_checkpoint)
+            else:
+                from src.translation.gloss_to_arabic import GlossToArabicTranslator
+
+                translator = GlossToArabicTranslator()
         except Exception as e:  # noqa: BLE001
             print(f"[realtime] translation disabled ({e})")
 
@@ -178,6 +185,8 @@ def main() -> None:
     parser.add_argument("--window", type=int, default=WINDOW)
     parser.add_argument("--stride", type=int, default=16)
     parser.add_argument("--no-translate", action="store_true")
+    parser.add_argument("--translator", default="mt5", choices=["mt5", "small_transformer"])
+    parser.add_argument("--translator-checkpoint", default="checkpoints/translation_small_transformer.pt")
     args = parser.parse_args()
 
     if args.replay:
@@ -197,6 +206,8 @@ def main() -> None:
         window=args.window,
         stride=args.stride,
         translate=not args.no_translate,
+        backend=args.translator,
+        translator_checkpoint=args.translator_checkpoint,
     )
 
 

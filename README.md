@@ -3,7 +3,7 @@
 MVP pipeline for **Arabic Continuous Sign Language Recognition & Translation** on the
 **Isharah-2000 pose** dataset (local pose PKL).
 
-Pipeline: **Pose sequence → Normalize → BiLSTM + CTC → Gloss → Arabic (mT5-small) → real-time stream**, evaluated with **WER / CER / gloss accuracy**.
+Pipeline: **Pose sequence → Normalize → BiLSTM / Conformer + CTC → Gloss → Arabic (mT5 or custom Transformer) → real-time stream**, evaluated with **WER / CER / gloss accuracy** (recognition) and **BLEU / chrF / CER / exact-match** (translation).
 
 > Data source: a local pickle `pose_data_isharah2000_hands_lips_body.pkl`
 > (`dict[sample_id -> {"keypoints": (T, J, 2)}]`, 30k samples, J=86 → F=172). Schema in
@@ -13,6 +13,30 @@ Pipeline: **Pose sequence → Normalize → BiLSTM + CTC → Gloss → Arabic (m
 
 > ⚠️ The PKL has **poses only** — gloss/Arabic/split come from a separate `--labels` CSV
 > keyed by `sample_id`. The model consumes pose sequences `[T, F]`; no video / MediaPipe.
+
+## Results
+
+Isharah-1000 (15k labeled samples). **Recognition** = signer-independent (SI) test, *unseen
+signers*. **Translation** = closed-set (fixed ~1,000 sentences).
+
+**Recognition — pose → gloss (test WER ↓ better)**
+
+| Model | WER | CER | Gloss acc |
+|---|---|---|---|
+| BiLSTM + CTC (baseline) | ~0.79 (dev) | — | ~0.02 |
+| **Conformer + CTC** | **0.259** | 0.228 | 0.472 |
+
+**Translation — gloss → Arabic (test, ↑ better)**
+
+| Model | BLEU | chrF | CER ↓ | Exact-match |
+|---|---|---|---|---|
+| Small Transformer (from scratch) | 71.2 | 87.8 | 0.199 | 0.765 |
+| mT5-small (closed-set) | ~95 | ~97 | — | — |
+
+> Caveats: recognition WER 0.26 is genuine unseen-signer generalization. Translation is
+> **closed-set** (in-set sentences); on an open *unseen-sentence* split the honest BLEU is
+> much lower (see [README_DATA_MIGRATION.md](README_DATA_MIGRATION.md)). Greedy decoding;
+> beam search (`--decode beam`) shifts WER slightly.
 
 ## 1. Setup
 
@@ -147,6 +171,42 @@ pairs, then set `translation.model_name` to the output dir:
 python src/translation/train_translation.py --config configs/baseline.yaml
 # -> saves to checkpoints/translation/ ; set translation.model_name: checkpoints/translation
 ```
+
+### 9b. Small custom Transformer (from scratch, CPU-friendly)
+
+A self-contained gloss→Arabic translator with **no pretrained models / no Hugging Face** —
+just a small PyTorch `nn.Transformer` seq2seq (encoder 2 / decoder 2, `d_model=192`,
+`nhead=4`, ~2.8M params). Word-level whitespace tokenization with `<PAD>/<BOS>/<EOS>/<UNK>`
+= `0/1/2/3`, separate source/target vocabularies, teacher forcing, greedy decoding.
+
+```bash
+# 1. prepare data + vocabs from the manifests -> data/translation/
+python src/translation/build_translation_data.py            # add --dedup for unique pairs (faster)
+# 2. train (CrossEntropyLoss(ignore_index=PAD), AdamW, 50 epochs) -> checkpoints/translation_small_transformer.pt
+python src/translation/train_transformer.py --epochs 50 --device cpu
+# 3. evaluate -> BLEU / chrF / CER / Exact-Match + outputs/translation_eval.json, translation_predictions.csv
+python src/translation/evaluate_transformer.py --split test
+# 4. translate one gloss sequence
+python src/translation/predict.py --gloss "أنا جامعة يذهب"
+```
+
+Module files (`src/translation/`): `build_translation_data.py`, `vocab.py`, `dataset.py`,
+`small_transformer.py`, `train_transformer.py`, `evaluate_transformer.py`, `predict.py`.
+The checkpoint embeds its own config + vocabs, so eval/predict need no extra files. Notebook:
+`notebooks/04_train_small_transformer.ipynb` (local, live loss curves). This is an MVP —
+word-level tokenization means unseen words become `<UNK>`; for the closed ~1,000-sentence
+set it learns the mappings well (swap in SentencePiece later).
+
+**Use it in the cascade** instead of mT5 — both the single-clip and real-time entry points
+take `--translator {mt5,small_transformer}`:
+
+```bash
+python src/app/inference.py --pose <id>.npy --translate --translator small_transformer
+python src/inference/realtime_pose_stream.py --video clip.mp4 --translator small_transformer
+```
+
+If the small-transformer checkpoint is missing, the cascade prints a note and passes the
+gloss through unchanged (non-fatal).
 
 ## Quick smoke test (tiny sample)
 

@@ -63,23 +63,89 @@ class GlossToArabicTranslator:
         return [self.translate(g) for g in glosses]
 
 
-# Module-level singleton so callers (e.g. real-time inference) don't reload per call.
+SMALL_TF_DEFAULT_CKPT = "checkpoints/translation_small_transformer.pt"
+
+
+class SmallTransformerTranslator:
+    """Wraps the from-scratch SmallTransformerSeq2Seq (src/translation) — no Hugging Face.
+
+    Falls back to gloss passthrough (non-fatal) if the checkpoint is missing or torch is
+    unavailable, mirroring GlossToArabicTranslator's behavior.
+    """
+
+    def __init__(self, checkpoint: str = SMALL_TF_DEFAULT_CKPT, device: Optional[str] = None):
+        self.checkpoint = checkpoint
+        self._translate_fn = None
+        self._available = False
+        self._load(device)
+
+    def _load(self, device: Optional[str]) -> None:
+        try:
+            from pathlib import Path
+
+            import torch
+
+            from src.translation.predict import translate as _translate
+            from src.translation.small_transformer import load_model
+
+            if not Path(self.checkpoint).exists():
+                raise FileNotFoundError(self.checkpoint)
+            dev = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
+            model, src_vocab, tgt_vocab, meta = load_model(self.checkpoint, dev)
+            max_len = meta["model_config"]["max_len"]
+            self._translate_fn = lambda g: _translate(g, model, src_vocab, tgt_vocab, dev, max_len)
+            self._available = True
+        except Exception as e:  # noqa: BLE001
+            print(f"[translation] small transformer unavailable ({e}); falling back to passthrough.")
+            self._available = False
+
+    def translate(self, gloss: str) -> str:
+        if not self._available or not gloss.strip():
+            return gloss
+        return self._translate_fn(gloss)
+
+    def translate_batch(self, glosses: List[str]) -> List[str]:
+        return [self.translate(g) for g in glosses]
+
+
+# Module-level singletons so callers (e.g. real-time inference) don't reload per call.
 _TRANSLATOR: Optional[GlossToArabicTranslator] = None
+_SMALL_TF: Optional[SmallTransformerTranslator] = None
 
 
 def gloss_to_arabic(gloss: str, model_name: str = DEFAULT_MODEL) -> str:
-    """Convenience function: translate a single gloss string to Arabic."""
+    """Translate a single gloss string to Arabic with the mT5 backend."""
     global _TRANSLATOR
     if _TRANSLATOR is None or _TRANSLATOR.model_name != model_name:
         _TRANSLATOR = GlossToArabicTranslator(model_name)
     return _TRANSLATOR.translate(gloss)
 
 
+def gloss_to_arabic_small(gloss: str, checkpoint: str = SMALL_TF_DEFAULT_CKPT) -> str:
+    """Translate a single gloss string to Arabic with the from-scratch small Transformer."""
+    global _SMALL_TF
+    if _SMALL_TF is None or _SMALL_TF.checkpoint != checkpoint:
+        _SMALL_TF = SmallTransformerTranslator(checkpoint)
+    return _SMALL_TF.translate(gloss)
+
+
+def translate(
+    gloss: str, backend: str = "mt5",
+    model_name: str = DEFAULT_MODEL, checkpoint: str = SMALL_TF_DEFAULT_CKPT,
+) -> str:
+    """Unified entry point: backend = 'mt5' or 'small_transformer'."""
+    if backend == "small_transformer":
+        return gloss_to_arabic_small(gloss, checkpoint)
+    return gloss_to_arabic(gloss, model_name)
+
+
 if __name__ == "__main__":
     import argparse
 
-    parser = argparse.ArgumentParser(description="Gloss -> Arabic translation (mT5-small).")
+    parser = argparse.ArgumentParser(description="Gloss -> Arabic translation.")
     parser.add_argument("--gloss", required=True)
-    parser.add_argument("--model", default=DEFAULT_MODEL)
+    parser.add_argument("--backend", default="mt5", choices=["mt5", "small_transformer"])
+    parser.add_argument("--model", default=DEFAULT_MODEL, help="mT5 model name/path.")
+    parser.add_argument("--checkpoint", default=SMALL_TF_DEFAULT_CKPT, help="Small-transformer checkpoint.")
     args = parser.parse_args()
-    print(gloss_to_arabic(args.gloss, args.model))
+    print(translate(args.gloss, args.backend, args.model, args.checkpoint))

@@ -24,6 +24,15 @@ All three Colab notebooks share **one data bundle** and write results to your Dr
 | `colab_train_conformer_gpu.ipynb` | Conformer + CTC (pose → gloss) | `runs_conformer/` |
 | `colab_train_translation_gpu.ipynb` | mT5-small (gloss → Arabic) | `runs_translation/` |
 
+> **Recognizer vs. translator splits.** The recognizer uses the **SI (signer-independent)**
+> manifests (`data/manifests/`) — its test set is unseen signers. The translator is
+> **closed-set** (`USE_US_SPLIT=False`): it learns the fixed ~1,000-sentence phrase set, and
+> its BLEU/chrF reflect in-set performance — the intended deployment. Translation is
+> signer-agnostic, so the SI split shares sentences across train/dev (≈98%); that's
+> *memorization by design* for a fixed phrase set, not a bug. To instead measure open-set
+> generalization to new sentences, set `USE_US_SPLIT=True` (unseen-sentence split,
+> `data/manifests_us/`) — expect a much lower, honest BLEU.
+
 ### 1. Build the data bundle (once, locally)
 
 ```bash

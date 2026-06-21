@@ -15,6 +15,7 @@ sentencepiece>=0.2
 
 # Metrics
 jiwer>=3.0
+sacrebleu>=2.4    # BLEU / chrF for the gloss->Arabic translator
 
 # Real-time / video inference: extract poses from webcam or video files (MediaPipe
 # Holistic). NOT needed for training on pre-extracted poses — install only for
