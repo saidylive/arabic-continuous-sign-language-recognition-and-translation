@@ -13,5 +13,5 @@ services:
       USE_LIPS: "1"
     volumes:
       # Mount your trained checkpoints (read-only). Must contain the files named above.
-      - ./checkpoints:/app/checkpoints:ro
+      - ./models:/app/checkpoints:ro
     restart: unless-stopped
