@@ -1,0 +1,19 @@
+{
+  "split": "test",
+  "checkpoint": "models/translation_small_transformer.pt",
+  "num_samples": 1022,
+  "bleu": 71.2329341064425,
+  "chrf": 87.83070519034905,
+  "cer": 0.19942981870016482,
+  "exact_match": 0.7651663405088063,
+  "exact_match_by_overlap": {
+    "pair_in_train": {
+      "n": 1000,
+      "exact_match": 0.778
+    },
+    "pair_not_in_train": {
+      "n": 22,
+      "exact_match": 0.18181818181818182
+    }
+  }
+}

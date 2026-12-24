@@ -1,0 +1,21 @@
+{
+  "note": "Translation only (gold gloss input). Same architecture and default settings, retrained on data/manifests_us/train.csv. n=50 per split, so treat as indicative.",
+  "dev": {
+    "split": "dev",
+    "checkpoint": "retrained on US split (not committed)",
+    "num_samples": 50,
+    "bleu": 5.019505821596667,
+    "chrf": 22.94744351614194,
+    "cer": 0.8041543026706232,
+    "exact_match": 0.0
+  },
+  "test": {
+    "split": "test",
+    "checkpoint": "retrained on US split (not committed)",
+    "num_samples": 50,
+    "bleu": 4.12579393969651,
+    "chrf": 19.699600316373985,
+    "cer": 0.7613320999074931,
+    "exact_match": 0.0
+  }
+}

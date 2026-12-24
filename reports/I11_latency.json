@@ -1,0 +1,27 @@
+{
+  "hardware": {
+    "device": "cpu",
+    "machine": "x86_64",
+    "torch_threads": 4,
+    "torch": "2.16.0+cu132"
+  },
+  "input": "batch 1, 187 random frames x 172 features (recognizers); one test gloss (translator)",
+  "excluded": "video decoding, MediaPipe pose extraction, normalization, CTC decoding",
+  "results": {
+    "conformer_ctc": {
+      "median_ms": 20.89,
+      "p95_ms": 22.04,
+      "sequences_per_s": 48.36
+    },
+    "bilstm_ctc_defaults_untrained": {
+      "median_ms": 12.13,
+      "p95_ms": 12.4,
+      "sequences_per_s": 82.4
+    },
+    "small_transformer_translator": {
+      "median_ms": 7.94,
+      "p95_ms": 12.39,
+      "sequences_per_s": 123.23
+    }
+  }
+}

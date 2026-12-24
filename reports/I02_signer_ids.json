@@ -1,0 +1,51 @@
+{
+  "caveat": "Prefix of sample_id is taken to be the signer ID. data/translation holds a reduced set of pairs, NOT the full recognition split (documented as 10000/1000/4000), so this does not prove signer independence. data/manifests/*.csv is needed for that.",
+  "signer_counts": {
+    "translation_SI": {
+      "train": {
+        "00": 999,
+        "01": 1,
+        "03": 9,
+        "05": 9,
+        "07": 1,
+        "13": 1,
+        "14": 67,
+        "15": 13,
+        "16": 10,
+        "17": 27
+      },
+      "dev": {
+        "02": 999
+      },
+      "test": {
+        "08": 999,
+        "10": 3,
+        "11": 10,
+        "12": 10
+      }
+    },
+    "manifests_US": {
+      "train": {
+        "00": 899,
+        "01": 1,
+        "02": 18,
+        "03": 8,
+        "05": 9,
+        "07": 1,
+        "08": 3,
+        "11": 10,
+        "12": 10,
+        "14": 67,
+        "15": 13,
+        "16": 10,
+        "17": 27
+      },
+      "dev": {
+        "00": 50
+      },
+      "test": {
+        "00": 50
+      }
+    }
+  }
+}

@@ -1,0 +1,98 @@
+{
+  "conformer": {
+    "stored_config": {
+      "seed": 42,
+      "dataset": "IsharahPosePKL",
+      "input_type": "pose",
+      "model": {
+        "name": "conformer_ctc",
+        "d_model": 256,
+        "num_layers": 4,
+        "heads": 4,
+        "dropout": 0.1
+      },
+      "source": {
+        "pkl_path": "data/raw/pose_data_isharah2000_hands_lips_body.pkl",
+        "labels_csv": null
+      },
+      "paths": {
+        "standardized_pkl": "data/processed/standardized.pkl",
+        "pose_metadata": "data/manifests/pose_metadata.csv",
+        "train_manifest": "data/manifests/train.csv",
+        "dev_manifest": "data/manifests/dev.csv",
+        "test_manifest": "data/manifests/test.csv",
+        "vocab": "data/processed/gloss_vocab.json",
+        "pose_dir": "data/processed/pose",
+        "normalized_dir": "data/processed/normalized",
+        "checkpoints_dir": "checkpoints",
+        "outputs_dir": "outputs"
+      },
+      "features": {
+        "normalize": false,
+        "num_dims": 2,
+        "shoulder_left_idx": 72,
+        "shoulder_right_idx": 73,
+        "smooth_window": 3,
+        "subsample": 1,
+        "max_len": null
+      },
+      "training": {
+        "epochs": 30,
+        "batch_size": 16,
+        "lr": 0.0003,
+        "weight_decay": 0.0001,
+        "grad_clip": 5.0,
+        "num_workers": 2,
+        "device": "auto",
+        "log_every": 10,
+        "augment": {
+          "enabled": true,
+          "temporal_jitter_max": 2,
+          "frame_drop_prob": 0.1,
+          "gaussian_sigma": 0.01
+        }
+      },
+      "realtime": {
+        "window": 64,
+        "stride": 16,
+        "fps": 25
+      },
+      "translation": {
+        "model_name": "google/mt5-small",
+        "max_new_tokens": 64
+      }
+    },
+    "input_dim": 172,
+    "vocab_size": 682,
+    "best_epoch": 28,
+    "dev_wer": 0.13222106360792493,
+    "colab_overrides_not_in_config": {
+      "batch_size": 16,
+      "max_len": 400,
+      "epochs": 30,
+      "lr": 0.0003
+    }
+  },
+  "translator": {
+    "model_config": {
+      "d_model": 192,
+      "nhead": 4,
+      "num_encoder_layers": 2,
+      "num_decoder_layers": 2,
+      "dim_feedforward": 768,
+      "dropout": 0.2,
+      "max_len": 64
+    },
+    "best_epoch": 50,
+    "dev_loss": 0.24199830368161201,
+    "script_defaults": {
+      "seed": 42,
+      "epochs": 50,
+      "batch_size": 32,
+      "lr": 0.0003,
+      "weight_decay": 0.01,
+      "grad_clip": 1.0
+    }
+  },
+  "note": "Script defaults and notebook overrides are read from the code; the checkpoints do not prove which command-line values were used. Exact library versions of the training runs are not recorded."
+}
