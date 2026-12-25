@@ -1,5 +1,5 @@
-"""Figures from recorded/measured values only. Run from the project root after build_evidence.py."""
-import csv, json, re, subprocess
+"""Figures from recorded/measured values only. Run from the project root after the evaluation scripts."""
+import csv
 from pathlib import Path
 
 import matplotlib
@@ -9,9 +9,12 @@ import numpy as np
 
 OUT = Path("research_reports/preprint_v0.2")
 FIG = OUT / "figures"
-C = ["#257de0", "#f47230", "#00b894"]
+FIG.mkdir(exist_ok=True)
+C = ["#257de0", "#f47230", "#00b894", "#7b5bd6"]
 plt.rcParams.update({"font.size": 9, "axes.spines.top": False, "axes.spines.right": False, "axes.grid": True,
                      "grid.alpha": .25, "axes.axisbelow": True, "legend.frameon": False, "svg.fonttype": "none"})
+read = lambda p: list(csv.DictReader(open(OUT / p, encoding="utf-8")))
+col = lambda rows, k: np.array([float(r[k]) for r in rows])
 
 
 def save(fig, name):
@@ -21,59 +24,56 @@ def save(fig, name):
     plt.close(fig)
 
 
-def log(commit, nb, cell):
-    nbj = json.loads(subprocess.check_output(["git", "show", f"{commit}:{nb}"]))
-    return "".join("".join(o.get("text", [])) + "".join(o.get("data", {}).get("text/plain", []))
-                   for o in nbj["cells"][cell]["outputs"])
-
-
-b = np.array([[float(v) for v in l.split()] for l in log("5408bc5", "notebooks/03_train_bilstm_ctc.ipynb", 7).splitlines()
-              if re.match(r"^\s*\d+\s+\d", l)])
+bi, co, mt = (read(f"histories/{n}_history.csv") for n in ("bilstm", "conformer", "mt5"))
 fig, ax = plt.subplots(1, 2, figsize=(7.2, 2.8))
-ax[0].plot(b[:, 0], b[:, 1], color=C[0], lw=2, marker="o", ms=4)
-ax[0].set(xlabel="epoch", ylabel="train CTC loss")
-ax[1].plot(b[:, 0], b[:, 2], color=C[0], lw=2, marker="o", ms=4, label="WER")
-ax[1].plot(b[:, 0], b[:, 3], color=C[1], lw=2, marker="s", ms=4, label="CER")
-ax[1].set(xlabel="epoch", ylabel="dev error rate", ylim=(0, 1))
+for i, (lab, h) in enumerate((("BiLSTM-CTC", bi), ("Conformer-CTC", co))):
+    for a, k in zip(ax, ("train_loss", "wer")):
+        a.plot(col(h, "epoch"), col(h, k) * (100 if k == "wer" else 1), color=C[i], lw=2, label=lab)
+ax[0].set(xlabel="epoch", ylabel="train CTC loss (log)", yscale="log")
+ax[1].set(xlabel="epoch", ylabel="dev WER (%)", ylim=(0, 105))
 ax[1].legend()
-fig.suptitle("BiLSTM-CTC, partial local CPU run (logged epochs 6-15 only)")
-save(fig, "fig1_bilstm_partial_curve")
+save(fig, "fig1_recognition_training")
 
-t = np.array([[float(v) for v in l.split()] for l in log("9f4d0b8", "notebooks/04_train_small_transformer.ipynb", 7).splitlines()
-              if re.match(r"^\s*\d+\s+\d", l)])
-fig, ax = plt.subplots(figsize=(4.5, 2.8))
-ax.plot(t[:, 0], t[:, 1], color=C[0], lw=2, marker="o", ms=4, label="train")
-ax.plot(t[:, 0], t[:, 2], color=C[1], lw=2, marker="s", ms=4, label="dev")
-ax.set(xlabel="epoch", ylabel="cross-entropy loss", title="Small Transformer (logged epochs 43-50)")
-ax.legend()
-save(fig, "fig2_translator_loss_tail")
+fig, ax = plt.subplots(1, 2, figsize=(7.2, 2.8))
+ax[0].plot(col(mt, "epoch"), col(mt, "train_loss"), color=C[0], lw=2, label="train")
+ax[0].plot(col(mt, "epoch"), col(mt, "dev_loss"), color=C[1], lw=2, label="dev")
+ax[0].set(xlabel="epoch", ylabel="loss")
+ax[1].plot(col(mt, "epoch"), col(mt, "bleu"), color=C[0], lw=2, label="BLEU")
+ax[1].plot(col(mt, "epoch"), col(mt, "chrf"), color=C[1], lw=2, label="chrF")
+ax[1].set(xlabel="epoch", ylabel="score, first 300 dev rows", ylim=(0, 105))
+for a in ax:
+    a.legend()
+fig.suptitle("mT5-small, reference-gloss input")
+save(fig, "fig2_mt5_training")
 
-res = list(csv.DictReader(open(OUT / "11_TRANSLATION_RESULTS.csv", encoding="utf-8")))
-get = lambda tr, key: next(float(r["exact_match"]) for r in res if r["track"] == tr and r["split"] == "test"
-                           and r["subset"] == "all" and r["system"].startswith(key))
-names = [("Exact phrase lookup", "phrase_lookup_exact"), ("Nearest-gloss lookup", "phrase_lookup_nearest"),
-         ("Small Transformer", "small_transformer")]
-fig, ax = plt.subplots(figsize=(6, 3))
-x = np.arange(3)
-for i, (tr, lab) in enumerate((("SI", "SI test subset (n=1022)"), ("US", "US test subset (n=50)"))):
-    bars = ax.bar(x + (i - .5) * .38, [100 * get(tr, k) for _, k in names], .36, color=C[i], label=lab)
-    ax.bar_label(bars, fmt="%.1f", padding=2)
-ax.set(xticks=x, xticklabels=[n for n, _ in names], ylabel="exact match (%)", ylim=(0, 135),
-       title="Gloss to Arabic, reference-gloss input")
-ax.legend(loc="upper right", ncols=2)
+res = [r for r in read("11_TRANSLATION_RESULTS.csv") if r["track"] == "SI" and r["split"] == "test" and r["subset"] == "all"]
+get = lambda sys, inp: 100 * next(float(r["exact_match"]) for r in res if r["system"].startswith(sys) and r["input"].startswith(inp))
+names = [("Exact\nlookup", "phrase_lookup_exact"), ("Nearest-gloss\nlookup", "phrase_lookup_nearest"),
+         ("mT5-small", "mT5"), ("Small\nTransformer", "small_transformer")]
+inputs = [("reference gloss", "reference gloss"), ("Conformer gloss", "predicted gloss (conformer"), ("BiLSTM gloss", "predicted gloss (bilstm")]
+fig, ax = plt.subplots(figsize=(7.2, 3.2))
+x = np.arange(len(names))
+for i, (lab, inp) in enumerate(inputs):
+    bars = ax.bar(x + (i - 1) * .27, [get(n, inp) for _, n in names], .25, color=C[i], label=lab)
+    ax.bar_label(bars, fmt="%.0f", padding=2, fontsize=8)
+ax.set(xticks=x, xticklabels=[n for n, _ in names], ylabel="exact Arabic match (%)", ylim=(0, 128),
+       title="Signer-independent test (n=4,000)")
+ax.legend(loc="upper right", ncols=3)
 ax.grid(axis="x", visible=False)
 save(fig, "fig3_translation_exact_match")
 
 fig, ax = plt.subplots(figsize=(6, 3))
 for i, s in enumerate(("train", "dev", "test")):
-    L = [len(r["gloss_text"].split()) for r in csv.DictReader(open(f"data/translation/{s}.csv", encoding="utf-8"))]
-    k = np.arange(1, 13)
-    ax.plot(k, [100 * L.count(v) / len(L) for v in k], color=C[i], lw=2, marker="os^"[i], ms=4, label=f"{s} (n={len(L)})")
-ax.set(xlabel="glosses per sentence", ylabel="% of rows", title="Gloss length, SI deduplicated subset")
+    T = col(read(f"manifests/si_{s}.csv"), "frames")
+    ax.hist(T, bins=np.arange(0, 880, 40), weights=np.full(len(T), 100 / len(T)), histtype="step", lw=2, color=C[i],
+            label=f"{s} (n={len(T)})")
+ax.axvline(400, color="#666", lw=1, ls="--")
+ax.text(405, ax.get_ylim()[1] * .6, "Conformer\nframe cap", fontsize=8, color="#444")
+ax.set(xlabel="frames per clip", ylabel="% of clips", title="Clip length, signer-independent split")
 ax.legend()
-save(fig, "fig4_gloss_length")
+save(fig, "fig4_frame_length")
 
-perf = list(csv.DictReader(open(OUT / "15_COMPUTATIONAL_PERFORMANCE.csv", encoding="utf-8")))
+perf = read("15_COMPUTATIONAL_PERFORMANCE.csv")
 med = lambda n: float(next(r for r in perf if r["component"] == n)["median"])
 T = [64, 187, 400]
 fig, ax = plt.subplots(figsize=(5, 3))
@@ -83,3 +83,17 @@ for i, (lab, k) in enumerate((("Conformer encoder", "conformer_forward"), ("BiLS
 ax.set(xlabel="frames", ylabel="median latency (ms)", title="CPU latency, 4 threads")
 ax.legend()
 save(fig, "fig5_cpu_latency")
+
+rec = [r for r in read("09_RECOGNITION_RESULTS.csv") if r["decoder"] == "greedy" and r["group"] in ("all", "signer")]
+groups = ["all", "08", "10", "11", "12"]
+fig, ax = plt.subplots(figsize=(6.5, 3))
+x = np.arange(len(groups))
+for i, (lab, m) in enumerate((("BiLSTM-CTC", "bilstm"), ("Conformer-CTC", "conformer"))):
+    v = [100 * next(float(r["wer"]) for r in rec if r["model"] == m and r["value"] == g) for g in groups]
+    bars = ax.bar(x + (i - .5) * .38, v, .36, color=C[i], label=lab)
+    ax.bar_label(bars, fmt="%.1f", padding=2, fontsize=8)
+ax.set(xticks=x, xticklabels=["all\n(n=4,000)"] + [f"signer {g}\n(n=1,000)" for g in groups[1:]], ylabel="WER (%), lower is better",
+       ylim=(0, 100), title="Unseen-signer test WER, greedy decoding")
+ax.legend(ncols=2)
+ax.grid(axis="x", visible=False)
+save(fig, "fig6_test_wer")

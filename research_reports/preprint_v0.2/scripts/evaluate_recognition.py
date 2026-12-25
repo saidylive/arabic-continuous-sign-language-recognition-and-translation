@@ -37,6 +37,7 @@ def main():
     ap.add_argument("--checkpoint", action="append", required=True, help="name=path")
     ap.add_argument("--out-dir", required=True)
     ap.add_argument("--max-len", type=int, default=400)
+    ap.add_argument("--no-beam", action="store_true")
     ap.add_argument("--zero", choices=BLOCKS, default="none")
     a = ap.parse_args()
     out = Path(a.out_dir)
@@ -77,8 +78,9 @@ def main():
             n = torch.tensor([len(x)])
             lp = model(torch.from_numpy(x)[None].to(dev), n.to(dev))
             hyp["greedy"] += greedy_decode_strings(lp, n, vocab)
-            hyp["beam10"] += beam_search_decode_strings(lp, n, vocab, beam_width=10, topk=25)
-        for dec, h in hyp.items():
+            if not a.no_beam:
+                hyp["beam10"] += beam_search_decode_strings(lp, n, vocab, beam_width=10, topk=25)
+        for dec, h in ((k, v) for k, v in hyp.items() if v):
             def add(group, value, idx):
                 m = metrics([refs[i] for i in idx], [h[i] for i in idx])
                 table.append({"model": name, "decoder": dec, "group": group, "value": value, **m})
